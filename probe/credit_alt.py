@@ -1,0 +1,38 @@
+"""금융투자협회 FreeSIS가 GitHub Actions(해외)에서 막힐 때 대신 쓸 곳 시험.
+
+1) FreeSIS http(80) — https만 막혔는지
+2) 네이버 증시자금 동향(sise_deposit): 고객예탁금·신용잔고 표
+"""
+import re
+
+import requests
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36"}
+
+for url in ["http://freesis.kofia.or.kr/", "https://www.kofia.or.kr/"]:
+    try:
+        r = requests.get(url, headers=UA, timeout=20)
+        print(url, r.status_code, len(r.text))
+    except Exception as e:
+        print(url, "실패", type(e).__name__)
+
+url = "https://finance.naver.com/sise/sise_deposit.naver"
+try:
+    r = requests.get(url, headers=UA, timeout=20)
+    r.encoding = "euc-kr"
+    print("\n네이버", r.status_code, len(r.text))
+    t = r.text
+    for th in re.findall(r"<th[^>]*>(.*?)</th>", t, re.S)[:30]:
+        print(" 머리:", re.sub(r"<[^>]+>|\s+", " ", th).strip())
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", t, re.S)
+    n = 0
+    for tr in rows:
+        cells = [re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        if cells and re.match(r"\d\d\.\d\d\.\d\d", cells[0]):
+            print(" 행:", cells)
+            n += 1
+            if n >= 5:
+                break
+except Exception as e:
+    print("네이버 실패", type(e).__name__, e)
