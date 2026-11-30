@@ -42,3 +42,8 @@ m = re.search(r"\d{2}\.\d{2}\.\d{2}", t)
 print("\n날짜 위치:", m and m.group(0))
 if m:
     print(t[m.start() - 300:m.start() + 900])
+i = t.find("채권형펀드")
+print("\n표 머리 뒤 원문:")
+print(re.sub(r"\s+", " ", t[i:i + 3000]))
+for m in re.finditer(r"(?i)(iframe[^>]+src=\"[^\"]+\"|\.naver\?[^\"' ]+|\.nhn\?[^\"' ]+)", t):
+    print(" 단서:", m.group(0)[:200])
