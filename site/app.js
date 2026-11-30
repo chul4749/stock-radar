@@ -1189,20 +1189,20 @@ function expLine(e, short = false) {
   if (!e) return "";
   if (e.lv === "na") return short ? "" : `<p class="xexp na">🎯 가격에 반영된 기대 — 해당 없음 <small>(${esc(e.why)})</small></p>`;
   const [head, body] = EXP_WORD[e.lv];
-  const basisTxt = e.fwd != null ? `실제 ROE ${num(e.basis, 1)}% (최근 ${e.n}년 평균 ${num(e.avg3, 1)}%와 올해 추정 ${num(e.fwd, 1)}%를 반반)` : `실제 ROE 최근 ${e.n}년 평균 ${num(e.avg3, 1)}%`;
-  const nums = `지금 가격은 ROE 약 <b>${num(e.implied, 1)}%</b>를 계속 낸다고 보는 값 · ${basisTxt}`;
-  const fall = e.falling && e.lv === "low" ? " · ⚠ ROE가 몇 년째 떨어지는 중 — 낮은 기대가 맞을 수도" : e.falling ? " · ROE가 몇 년째 떨어지는 중" : "";
-  if (short) return `<p class="xexp ${e.lv}">🎯 <b>${head}</b> <small>${nums}${fall}</small></p>`;
-  return `<div class="xexp ${e.lv}"><p>🎯 <b>${head}</b> ${infoBtn("exp")}</p><p class="interp">${nums}${fall}</p><p class="hint" style="margin:2px 0 0">${body}</p>${expBar(e)}${infoBox("exp")}</div>`;
+  const basis = e.basis ?? e.avg3, ratio = basis > 0 ? e.implied / basis : null;
+  const gap = ratio == null ? "" : e.lv === "mid" ? "" : `실제의 <b>${num(ratio, 1)}배</b> 기대 · `;
+  const fall = e.falling && e.lv === "low" ? "⚠ ROE가 몇 년째 떨어지는 중 — 낮은 기대가 맞을 수도" : e.falling ? "ROE가 몇 년째 떨어지는 중" : "";
+  if (short) return `<p class="xexp ${e.lv}">🎯 <b>${head}</b> <small>가격이 기대하는 ROE ${num(e.implied, 1)}% vs 실제 ${num(basis, 1)}%${fall ? " · " + fall : ""}</small></p>`;
+  const basisLab = `실제 ROE<small>${e.fwd != null ? `${e.n}년 평균·추정 반반` : `최근 ${e.n}년 평균`}</small>`;
+  return `<div class="xexp ${e.lv}"><p>🎯 <b>${head}</b> ${infoBtn("exp")}</p>${expBar(e, basisLab)}` +
+    `<p class="take">👉 ${gap}${body}</p>${fall ? `<p class="hint" style="margin:2px 0 0">${fall}</p>` : ""}${infoBox("exp")}</div>`;
 }
-// 반영된 ROE와 실제 ROE를 같은 눈금 위 두 점으로
-function expBar(e) {
-  const basis = e.basis ?? e.avg3, hi = Math.max(25, e.implied, basis) * 1.1;
-  const at = (v) => Math.max(1, Math.min(99, (v / hi) * 100)).toFixed(1);
-  return `<div class="expbar"><div class="eb-line"></div>` +
-    `<span class="eb-dot act" style="left:${at(basis)}%" title="실제"></span><span class="eb-dot imp" style="left:${at(e.implied)}%" title="가격에 반영"></span>` +
-    `<div class="eb-lab"><span>ROE 0%</span><span>${num(hi, 0)}%</span></div>` +
-    `<div class="legend"><span><i class="imp"></i>가격에 반영 ${num(e.implied, 1)}%</span><span><i class="act"></i>실제 ${num(basis, 1)}%</span></div></div>`;
+// 가격이 기대하는 ROE와 실제 ROE를 같은 눈금 가로 막대 두 줄로
+function expBar(e, basisLab) {
+  const basis = e.basis ?? e.avg3, hi = Math.max(e.implied, basis, 1);
+  const w = (v) => Math.max(2, Math.min(100, (Math.max(v, 0) / hi) * 100)).toFixed(1);
+  const row = (lab, v, c) => `<div class="eb-row"><span class="eb-lab">${lab}</span><span class="eb-track"><i class="${c}" style="width:${w(v)}%"></i></span><b class="eb-v">${num(v, 1)}%</b></div>`;
+  return `<div class="expbar">${row("가격 속 기대 ROE", e.implied, "imp")}${row(basisLab, basis, "act")}</div>`;
 }
 
 function stressLine(x) {
