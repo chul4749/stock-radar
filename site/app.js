@@ -1168,11 +1168,17 @@ function renderOverlap() {
   const f = state.data.filter;
   const codes = f.overlap || [];
   if (!codes.length) { $("#overlap").innerHTML = ""; return; }
-  const all = [...(f.swing || []), ...(f.scalp || []), ...(f.value || [])];
+  // 겹침은 조건 통과 전체 기준이라 화면 상위 10개에 없을 수 있음 → 이름·순위는 pools에서
+  const pool = (g) => (f.pools && f.pools[g]) || (f[g] || []).map((y, i) => ({ c: y.code, n: y.name, r: i + 1 }));
   const names = codes.map((c) => {
-    const x = all.find((y) => y.code === c);
-    const groups = ["swing", "scalp", "value"].filter((g) => (f[g] || []).some((y) => y.code === c)).map((g) => TAB_NAME[g]);
-    return `<b>${esc(x ? x.name : c)}</b> <small>(${groups.join("·")})</small>`;
+    let name = null;
+    const groups = ["swing", "scalp", "value"].map((g) => {
+      const y = pool(g).find((z) => z.c === c);
+      if (!y) return null;
+      name = name || y.n;
+      return `${TAB_NAME[g]} ${y.r}위`;
+    }).filter(Boolean);
+    return `<button type="button" class="lnk" data-stock="${c}"><b>${esc(name || c)}</b></button> <small>(${groups.join("·")})</small>`;
   });
   $("#overlap").innerHTML = `<div class="overlap">두 관점에 함께 걸린 종목: ${names.join(", ")}<br><small>돈이 들어오는 흐름(스윙·단타)과 공포 속 저평가에 동시에 해당</small></div>`;
 }
