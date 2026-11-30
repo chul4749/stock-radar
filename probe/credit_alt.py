@@ -20,7 +20,7 @@ for url in ["http://freesis.kofia.or.kr/", "https://www.kofia.or.kr/"]:
 url = "https://finance.naver.com/sise/sise_deposit.naver"
 try:
     r = requests.get(url, headers=UA, timeout=20)
-    r.encoding = "euc-kr"
+    r.encoding = r.apparent_encoding
     print("\n네이버", r.status_code, len(r.text))
     t = r.text
     for th in re.findall(r"<th[^>]*>(.*?)</th>", t, re.S)[:30]:
@@ -29,7 +29,7 @@ try:
     n = 0
     for tr in rows:
         cells = [re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
-        if cells and re.match(r"\d\d\.\d\d\.\d\d", cells[0]):
+        if cells and re.match(r"\d", cells[0]):
             print(" 행:", cells)
             n += 1
             if n >= 5:
