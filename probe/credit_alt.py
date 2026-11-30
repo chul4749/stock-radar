@@ -47,3 +47,27 @@ print("\n표 머리 뒤 원문:")
 print(re.sub(r"\s+", " ", t[i:i + 3000]))
 for m in re.finditer(r"(?i)(iframe[^>]+src=\"[^\"]+\"|\.naver\?[^\"' ]+|\.nhn\?[^\"' ]+)", t):
     print(" 단서:", m.group(0)[:200])
+
+# 새 네이버 화면은 자바스크립트로 표를 채움 → 스크립트에서 API 주소 찾기
+srcs = re.findall(r'<script[^>]+src="([^"]+)"', t)
+print("\n스크립트", len(srcs))
+seen = set()
+for s in srcs:
+    u = s if s.startswith("http") else "https://finance.naver.com" + s if s.startswith("/") else s
+    try:
+        js = requests.get(u, headers=UA, timeout=20).text
+    except Exception:
+        continue
+    for m in re.finditer(r"[\"'`]([^\"'`]{0,80}(?:deposit|Deposit|credit|Credit)[^\"'`]{0,80})[\"'`]", js):
+        v = m.group(1)
+        if v not in seen and ("/" in v or "api" in v.lower()):
+            seen.add(v)
+            print(" 단서:", v)
+for u in ["https://m.stock.naver.com/front-api/marketIndex/deposit",
+          "https://api.stock.naver.com/marketindex/deposit",
+          "https://m.stock.naver.com/api/sise/deposit"]:
+    try:
+        r = requests.get(u, headers=UA, timeout=20)
+        print(u, r.status_code, r.text[:300])
+    except Exception as e:
+        print(u, "실패", type(e).__name__)
