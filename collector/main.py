@@ -400,7 +400,14 @@ def main(argv):
     kofia_from = (datetime.strptime(base, "%Y%m%d") - timedelta(days=400)).strftime("%Y%m%d")
     loans = safe("신용잔고", lambda: sources.kofia("STATSCU0100000070BO", kofia_from, base), errors)
     funds = safe("반대매매", lambda: sources.kofia("STATSCU0100000060BO", kofia_from, base), errors)
+    loan_src = "kofia"
+    if not loans:   # FreeSIS가 해외(GitHub Actions) 접속을 막을 때가 있음(2026-11-27~) → 신용잔고만 네이버로
+        loans = safe("신용잔고(네이버)", lambda: sources.naver_credit(kofia_from), errors)
+        loans = [r for r in loans or [] if r["TMPV1"] < base] or None   # T+1 공표: 기준일 전날까지 (재계산 미래 정보 차단)
+        loan_src = "naver"
     temp["credit_balance"] = logic.credit_summary(loans, funds)
+    if temp["credit_balance"] and temp["credit_balance"].get("loan"):
+        temp["credit_balance"]["loan"]["src"] = loan_src
     fut = safe("외국인 선물", lambda: sources.daum_futures(base), errors)
     temp["futures"] = logic.futures_summary(fut) if fut else None
     temp["summary"] = logic.summarize_temperature(temp)

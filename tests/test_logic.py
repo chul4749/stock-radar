@@ -1426,3 +1426,27 @@ def test_morning_log_drops_stale_day(tmp_path, monkeypatch):
     (tmp_path / "morning_log.json").write_text(json.dumps({"days": {"20261127": {"tone": "down"}}}))
     morning.log_prediction({"date": "20261127", "at": "2026-11-27T07:50+09:00", "summary": {"tone": "neutral", "stale": True}})
     assert "20261127" not in json.loads((tmp_path / "morning_log.json").read_text())["days"]
+
+
+def test_naver_credit_pages_and_units(monkeypatch):
+    from collector import sources
+
+    pages = {0: [{"bizdate": "20261126", "creditLoan": "246530"}, {"bizdate": "20261125", "creditLoan": "249995"}],
+             1: [{"bizdate": "20250102", "creditLoan": "150000"}, {"bizdate": "20241230", "creditLoan": "149000"}]}
+    calls = []
+
+    class R:
+        def __init__(self, c): self.c = c
+        def json(self): return {"content": self.c}
+
+    def fake_get(url, params=None, **kw):
+        calls.append(params["startIdx"])
+        return R(pages.get(params["startIdx"], []))
+
+    monkeypatch.setattr(sources, "get", fake_get)
+    rows = sources.naver_credit("20250101")
+    assert calls == [0, 1]                     # 시작일보다 오래된 쪽이 나오면 멈춤
+    assert [r["TMPV1"] for r in rows] == ["20250102", "20261125", "20261126"]
+    assert rows[-1]["TMPV2"] == 24653000.0     # 억 원 → 백만 원 (FreeSIS와 같은 단위)
+    s = logic.credit_summary(rows, None)
+    assert s["loan"]["value"] == 246530.0 and s["loan"]["kospi"] is None

@@ -825,12 +825,14 @@ function renderTemp() {
   const cb = t.credit_balance || {};
   if (cb.loan) {
     const l = cb.loan;
-    tiles.push(tile("신용융자 잔고 (빚투)", eokText(l.value), `코스피 ${eokText(l.kospi)} · 코스닥 ${eokText(l.kosdaq)}<br>5일 ${l.change == null ? "–" : (l.change > 0 ? "+" : "−") + eokText(Math.abs(l.change))}`, l.spark, { key: "loan", date: l.date }));
+    const split = l.src === "naver" ? `출처 네이버 (시장별 나눔 없음)` : `코스피 ${eokText(l.kospi)} · 코스닥 ${eokText(l.kosdaq)}`;
+    tiles.push(tile("신용융자 잔고 (빚투)", eokText(l.value), `${split}<br>5일 ${l.change == null ? "–" : (l.change > 0 ? "+" : "−") + eokText(Math.abs(l.change))}`, l.spark, { key: "loan", date: l.date }));
   }
   if (cb.forced) {
     const f = cb.forced;
     tiles.push(tile("반대매매 (강제 매도)", eokText(f.value), `미수금 ${eokText(f.unpaid)} 중 ${num(f.ratio, 1)}% · 20일 평균 ${eokText(f.avg20)}`, f.spark, { key: "forced", date: f.date }));
   }
+  if (cb.loan && !cb.forced) tiles.push(tile("반대매매 (강제 매도)", `<span class="na">–</span>`, "이번 기준일엔 받지 못함 (금융투자협회 접속 안 됨)", null));
   if (!cb.loan && !cb.forced) tiles.push(tile("신용잔고·반대매매", `<span class="na">–</span>`, "이번 기준일엔 받지 못함", null));
   if (t.macro) tiles.push(macroTile(t));
   $("#tiles").innerHTML = tiles.join("");

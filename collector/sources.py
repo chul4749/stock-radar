@@ -242,6 +242,24 @@ def kofia(obj, start_ymd, end_ymd):
     return sorted(retry(once), key=lambda x: x["TMPV1"])
 
 
+def naver_credit(start_ymd):
+    """FreeSIS가 막힐 때 대신: 네이버 증시자금 동향 JSON(화면 /market/stock/kr/deposit이 부름) → 신용잔고.
+
+    bizdate·creditLoan(억 원, 코스피·코스닥 나눔 없음). 한 번에 200개까지, startIdx는 0부터 쪽 번호 (2026-11 시험, probe/credit_alt.py).
+    FreeSIS 모양(TMPV1 날짜, TMPV2 백만 원)으로 바꿔 돌려준다 — 정의가 조금 달라(값이 약 1~2% 작음) 두 출처를 한 줄에 섞지 않는다.
+    """
+    url = "https://stock.naver.com/api/domestic/market/trendDeposit"
+    rows = []
+    for idx in range(5):
+        j = retry(lambda: get(url, params={"startIdx": idx, "pageSize": 200},
+                              headers={"Referer": "https://stock.naver.com/market/stock/kr/deposit"}).json())
+        page = j.get("content") or []
+        rows += [{"TMPV1": r["bizdate"], "TMPV2": float(r["creditLoan"]) * 100} for r in page if r.get("creditLoan")]
+        if not page or page[-1]["bizdate"] < start_ymd:
+            break
+    return sorted((r for r in rows if r["TMPV1"] >= start_ymd), key=lambda x: x["TMPV1"])
+
+
 def fred(series_id):
     # 브라우저 UA 를 붙이면 FRED 가 응답하지 않는다 (2026-10 시험)
     r = retry(lambda: get("https://fred.stlouisfed.org/graph/fredgraph.csv",

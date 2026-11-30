@@ -118,6 +118,7 @@
 - KRX는 로그인 필요: Secrets `KRX_ID`/`KRX_PW`. OpenDART는 `DART_API_KEY` (collect·credit-probe에 전달).
 - VKOSPI는 경로를 못 찾아 코스피200 20일 실현 변동성으로 대신한다.
 - 신용잔고·반대매매는 금융투자협회 FreeSIS(`sources.kofia`)에서 받는다. T+1 공표라 기준일 전날 값이 최신.
+  FreeSIS가 GitHub Actions(해외) 접속을 막을 때(2026-11-27~)는 신용잔고만 네이버 증시자금 JSON(`sources.naver_credit`, startIdx 쪽·200개씩, 시장별 나눔 없음·값 1~2% 작음, `loan.src`)으로 대신 — 반대매매는 대신할 곳 없음.
 - 외국인 코스피200 선물 순매수는 다음 금융(`sources.daum_futures`), 종목 기업 정보는 네이버(`sources.naver_profile`).
 - `probe/` 시험은 `credit-probe` 워크플로에 스크립트 이름(`script`)을 넣어 돌린다 (이 컨테이너에선 증권 사이트 접속이 막힘).
 - `main()`은 `_limit_requests_timeout(60)`(+`socket.setdefaulttimeout`): requests는 timeout=None이면 무한정 기다려 pykrx·DART가 끊긴 연결에서 16분씩 멈췄음 → 60초 실패→재시도.
