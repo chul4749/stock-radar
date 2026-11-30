@@ -36,3 +36,9 @@ try:
                 break
 except Exception as e:
     print("네이버 실패", type(e).__name__, e)
+
+# 날짜 칸 주변 원문
+m = re.search(r"\d{2}\.\d{2}\.\d{2}", t)
+print("\n날짜 위치:", m and m.group(0))
+if m:
+    print(t[m.start() - 300:m.start() + 900])
