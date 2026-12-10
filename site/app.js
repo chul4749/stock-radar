@@ -2999,9 +2999,10 @@ async function openStock(code, discovery = null) {
     <ul class="checks">${pre.map(([ok, l]) => gate(ok, l)).join("")}${bits ? list(bits, labels) : ""}</ul></li>`;
   const trend = s.g20 == null ? "–" : s.g20 > 0 && s.g60 > 0 ? "오르는 흐름 (20·60일 평균 위)" : s.g20 < 0 && s.g60 < 0 ? "내리는 흐름 (20·60일 평균 아래)" : "섞여 있음";
   disposeDiscoveryChart();
-  $("#detail-body").innerHTML = `<div class="hd"><a class="nm" href="https://m.stock.naver.com/domestic/stock/${code}" target="_blank" rel="noopener">${esc(s.n)}<span class="mk">${s.m === "P" ? "KOSPI" : "KOSDAQ"} ${code}${s.s ? " · " + esc(s.s) : ""}</span></a>
-      <div class="px">${starBtn({ code, name: s.n, close: s.c, date: db.date })}<b>${num(s.c)}</b><span class="${cls(s.ch)}">${signed(s.ch, 1, "%")}</span></div></div>
-    <p class="hint">${ymd(db.date)} 기준 · 시총 ${eokText(s.cap)} · 거래대금 ${num(s.v)}억${tabs.length ? ` · <b>오늘 ${tabs.join("·")} 후보</b>` : ""}</p>
+  const headerPrice = discovery && discovery.date !== db.date ? null : s.c;
+  const stockHeader = `<div class="hd"><a class="nm" href="https://m.stock.naver.com/domestic/stock/${code}" target="_blank" rel="noopener">${esc(s.n)}<span class="mk">${s.m === "P" ? "KOSPI" : "KOSDAQ"} ${code}${s.s ? " · " + esc(s.s) : ""}</span></a>
+      <div class="px">${starBtn({ code, name: s.n, close: s.c, date: db.date })}<b${discovery ? ' data-discovery-price' : ""}>${num(headerPrice)}</b>${headerPrice == null ? "" : ` <span class="${cls(s.ch)}">${signed(s.ch, 1, "%")}</span>`}</div></div>`;
+  const stockDetails = `<p class="hint">${ymd(db.date)} 기준 · 시총 ${eokText(s.cap)} · 거래대금 ${num(s.v)}억${tabs.length ? ` · <b>오늘 ${tabs.join("·")} 후보</b>` : ""}</p>
     ${s.x ? `<div class="earnwarn">⚠ 위험 공시·투자주의로 후보에서 뺀 종목: ${s.x.map(esc).join(", ")}</div>` : ""}
     ${dsLines(s.ds)}${w3Line(s.w3)}
     ${s.mg ? `<p class="hint">20일 동안 운용사(액티브 ETF): ${s.mg.buy && s.mg.buy.length ? `<b class="up">산 곳 ${s.mg.buy.map(esc).join("·")}</b>` : ""}${s.mg.buy && s.mg.buy.length && s.mg.sell && s.mg.sell.length ? " · " : ""}${s.mg.sell && s.mg.sell.length ? `<b class="down">판 곳 ${s.mg.sell.map(esc).join("·")}</b>` : ""}</p>` : ""}
@@ -3011,7 +3012,7 @@ async function openStock(code, discovery = null) {
       <div><small>PER · PBR</small><b>${s.per == null ? "–" : num(s.per, 1)} · ${s.pbr == null ? "–" : num(s.pbr, 2)}</b><small>${s.mul != null ? `거래 평소의 ${num(s.mul, 1)}배` : ""}</small></div>
     </div>
     <p class="hint">흐름: ${trend}${s.dr != null ? ` · 60일 고점보다 −${num(s.dr, 1)}%` : ""}</p>
-    ${discovery ? discoveryDetailShell() : chartHtml}
+    ${discovery ? "" : chartHtml}
     ${cx ? ownBlock(cx, chs.days.slice(-cx.c.length)) : ""}
     ${cx ? surgeNote(chs.days.slice(-cx.c.length), cx.c) : ""}
     ${cx && cx.vp ? vpBlock(cx.vp) : ""}
@@ -3021,9 +3022,15 @@ async function openStock(code, discovery = null) {
     ${tabs.length ? `<button class="more" type="button" data-code="${code}">후보 카드 자세히 보기</button>` : ""}
     ${finHtml}
     <p class="hint">조건에 다 맞아도 매수 추천은 아닙니다. 네이버에서 더 보려면 이름을 누르세요.</p>`;
+  $("#detail-body").innerHTML = discovery
+    ? `${stockHeader}${discoveryDetailShell()}<details class="rules discovery-stock-metrics"><summary>수급·재무·후보 조건</summary>${stockDetails}</details>`
+    : stockHeader + stockDetails;
   openDialog();
   $("#detail .dlg-in").scrollTop = 0;
-  if (discovery) renderDiscoveryDetail(code, discovery, $("#discovery-detail"));
+  if (discovery) {
+    const series = cx ? chartFromCloses(chs.days.slice(-cx.c.length), cx.c) : null;
+    renderDiscoveryDetail(code, discovery, $("#discovery-detail"), series, { date: db.date, close: s.c });
+  }
 }
 
 // 팝업 열기: 뒤 화면 고정, 맨 위부터 보이게
