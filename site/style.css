@@ -67,6 +67,18 @@ h2 { font-size: 17px; margin: 0 0 10px; letter-spacing: -0.02em; }
 .opt input { margin: 0; accent-color: var(--text); }
 .hint { color: var(--sub); font-size: 13px; margin: 6px 0 10px; }
 
+/* 종목 발굴 */
+.discovery-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; }
+.discovery-controls select { margin-left: 3px; }
+.discovery-list { display: grid; gap: 8px; list-style: none; padding: 0; margin: 8px 0; }
+.discovery-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 9px; }
+.discovery-head small { display: block; color: var(--sub); }
+.discovery-head button { text-align: left; overflow-wrap: anywhere; }
+.discovery-signals { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+.discovery-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 6px 10px; margin: 0; }
+.discovery-stats dt { font-size: 12px; color: var(--sub); }
+.discovery-stats dd { margin: 0; font-size: 13px; font-weight: 600; }
+
 /* 시장 온도 요약 */
 .summary { display: grid; gap: 8px; }
 .sum { border-radius: 12px; padding: 11px 13px; background: var(--neutral-bg); }

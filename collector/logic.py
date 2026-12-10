@@ -2690,6 +2690,61 @@ def _bits(checks):
     return "".join("1" if c["ok"] else "0" for c in checks)
 
 
+DISCOVERY_DAYS = 6
+DISCOVERY_BASELINE = 21
+
+
+def discovery_scan(closes, values, breaks, stocks, volumes=None):
+    """최근 6거래일의 5·20일선 교차와 종가의 20일선 상향 돌파."""
+    codes = [c for c in closes.columns if c in stocks and stocks[c]["m"] in ("P", "D")]
+    prices = closes[codes].where(closes[codes] > 0)
+    traded = values.reindex_like(prices)
+    # 거래정지일의 종가가 채워져 있더라도 신호 발생일로 잡지 않는다.
+    broken = breaks.reindex_like(prices).eq(True)
+    clean = broken.rolling(21).max().eq(0)
+    average5 = prices.rolling(5).mean()
+    average20 = prices.rolling(20).mean()
+    cross = (average5 > average20) & (average5.shift() <= average20.shift())
+    recovery = (prices > average20) & (prices.shift() <= average20.shift()) & (prices > prices.shift())
+    recent = (clean & (traded > 0) & (cross | recovery)).tail(DISCOVERY_DAYS)
+
+    avg_value = traded.shift().rolling(DISCOVERY_BASELINE).mean()
+    value_ratio = traded / avg_value.where(avg_value > 0)
+    volume_ratio = None
+    if volumes is not None:
+        volume = volumes.reindex_like(prices)
+        avg_volume = volume.shift().rolling(DISCOVERY_BASELINE).mean()
+        volume_ratio = volume / avg_volume.where(avg_volume > 0)
+    high60 = prices.rolling(60).max()
+    comparable60 = broken.rolling(60).max().eq(0)
+    drop60 = ((prices / high60 - 1) * 100).where(comparable60)
+
+    def display(value, digits=1):
+        return round(float(value), digits) if math.isfinite(value) else None
+
+    items = []
+    for day, flags in recent.iloc[::-1].iterrows():
+        same_day = []
+        for code in flags.index[flags]:
+            stock = stocks[code]
+            signals = [
+                name for name, events in (("cross", cross), ("recovery", recovery))
+                if events.at[day, code]
+            ]
+            same_day.append({
+                "code": code, "name": stock["n"], "market": stock["m"],
+                "date": day, "close": round(float(prices.at[day, code])),
+                "signals": signals,
+                "volume_ratio": display(volume_ratio.at[day, code], 2) if volume_ratio is not None else None,
+                "value_ratio": display(value_ratio.at[day, code], 2),
+                "avg_value_eok": display(avg_value.at[day, code] / EOK, 2),
+                "value_eok": display(traded.at[day, code] / EOK, 2),
+                "drop60": display(drop60.at[day, code]),
+            })
+        items.extend(sorted(same_day, key=lambda row: (-(row["avg_value_eok"] or 0), row["code"])))
+    return {"date": closes.index[-1], "period": DISCOVERY_DAYS, "baseline": DISCOVERY_BASELINE, "items": items}
+
+
 def stock_index(universe, excluded, closes, values, flows_daily, flows_5d, news_today, news_3d,
                 fund_now=None, fund_hist=None, sectors=None, picked=None, rules=None, vrules=None):
     """전 종목 한 줄 요약 + 탭별 조건 통과 여부(1/0 문자열). 화면의 '왜 후보에 안 걸렸나'용.

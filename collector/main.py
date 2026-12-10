@@ -520,6 +520,7 @@ def main(argv):
                             "dart": None if dart_failed else base, "profile": made.strftime("%Y%m%d") if live_now else None,
                             "reports": (reports or {}).get("updated"), "search": made.strftime("%Y%m%d") if search_top else None}}
 
+    safe("종목 발굴", lambda: write_discovery(base, daily, days, closes, values, breaks, idx["stocks"]), errors)
     out = {
         "version": 1,
         "record": record,
@@ -994,6 +995,19 @@ def _clear_json(d):
     for n in os.listdir(d):
         if n.endswith(".json"):
             os.remove(os.path.join(d, n))
+
+
+def write_discovery(base, daily, days, closes, values, breaks, stocks):
+    """기존 장 마감 시세로 발굴 화면용 날짜별 기록을 쓴다."""
+    if base not in daily:
+        raise ValueError("기준일 전 종목 시세가 없음")
+    # 빠진 날짜는 임의로 건너뛰지 않아야 이동평균이 실제 거래일 수와 일치한다.
+    volumes = pd.DataFrame({d: daily[d]["거래량"] for d in daily}, dtype=float).T
+    scan = logic.discovery_scan(closes.reindex(days), values, breaks, stocks, volumes)
+    d = os.path.join(DATA, "discovery")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"{base}.json"), "w", encoding="utf-8") as f:
+        json.dump(scan, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def write_chart_shards(base, closes, net, stocks, highs=None, lows=None, values=None, own=None):

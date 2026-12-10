@@ -7,7 +7,7 @@ const signed = (v, d = 1, unit = "") => (v == null ? "–" : (v > 0 ? "+" : "") 
 const cls = (v) => (v == null ? "na" : v > 0 ? "up" : v < 0 ? "down" : "");
 const ymd = (s) => `${s.slice(0, 4)}.${s.slice(4, 6)}.${s.slice(6, 8)}`;
 
-let state = { data: null, tab: "swing", score: null, expAll: false, watch: {}, watchFrom: {}, prices: null, morning: null, mlog: null, latest: null };
+let state = { data: null, discovery: undefined, tab: "swing", score: null, expAll: false, watch: {}, watchFrom: {}, prices: null, morning: null, mlog: null, latest: null };
 try {
   state.tab = localStorage.getItem("tab") || "swing";
   state.expAll = localStorage.getItem("expAll") === "1";
@@ -19,7 +19,9 @@ async function load(date) {
   const r = await fetch(`data/${date}.json`, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${date} 데이터를 불러오지 못했습니다`);
   state.data = await r.json();
+  state.discovery = undefined;
   render();
+  if (!$("#panel-discovery").hidden) loadDiscovery();
 }
 
 async function init() {
@@ -43,6 +45,8 @@ async function init() {
   } catch (e) {
     $("#cards").innerHTML = `<div class="empty">${esc(e.message || "데이터가 아직 없습니다")}</div>`;
   }
+  $("#discovery-period").onchange = renderDiscovery;
+  $("#discovery-watch").onchange = renderDiscovery;
   const ea = $("#exp-all");
   ea.checked = state.expAll;
   ea.onchange = () => {
@@ -72,6 +76,7 @@ function render() {
   renderRegime();
   renderTv();
   renderFilter();
+  renderDiscovery();
   renderToday();
   renderTurn();
   renderRules();
@@ -1109,6 +1114,78 @@ function renderRegime() {
     `<p class="hint">연구 결과를 바탕으로 한 경향이고 매수·매도 추천이 아닙니다. '이 장세 기록'이 쌓이면 실제로 맞는지 확인할 수 있습니다.</p>`;
 }
 
+/* ---------------- 종목 발굴 ---------------- */
+
+const DISCOVERY_SIGNALS = {
+  cross: "5·20일선 골든크로스",
+  recovery: "20일선 상향 돌파",
+};
+
+let discoveryRequest;
+
+async function loadDiscovery() {
+  const data = state.data;
+  if (!data || discoveryRequest === data) return;
+  discoveryRequest = data;
+
+  let scan = null;
+  try {
+    const response = await fetch(`data/discovery/${data.base_date}.json`, { cache: "no-cache" });
+    if (response.ok) scan = await response.json();
+  } catch (e) { /* 기록을 읽을 수 없음 */ }
+  if (state.data !== data) return;
+  state.discovery = scan?.date === data.base_date ? scan : null;
+  renderDiscovery();
+}
+
+function discoveryRow(row) {
+  const money = (value) => value == null ? "–" : value >= 10000 ? eokText(value) : `${num(value, 2)}억 원`;
+  const ratio = row.volume_ratio ?? row.value_ratio;
+  const ratioLabel = row.volume_ratio == null ? "거래대금 배수" : "거래량 배수";
+  return `<li class="tile">
+    <div class="discovery-head">
+      <div><button type="button" class="lnk" data-stock="${esc(row.code)}"><b>${esc(row.name)}</b></button>
+        <small>${row.market === "P" ? "코스피" : "코스닥"} · ${ymd(row.date).slice(5)} 포착</small></div>
+      <b>${num(row.close)}원</b>
+      ${starBtn({ ...row, code: esc(row.code) })}
+    </div>
+    <div class="discovery-signals">${row.signals.map((signal) => `<span class="tag stay">${DISCOVERY_SIGNALS[signal]}</span>`).join("")}</div>
+    <dl class="discovery-stats">
+      <div><dt>${ratioLabel}</dt><dd>${ratio == null ? "–" : `${num(ratio, 2)}배`}</dd></div>
+      <div><dt>발생일 거래대금</dt><dd>${money(row.value_eok)}</dd></div>
+      <div><dt>평균 거래대금</dt><dd>${money(row.avg_value_eok)}</dd></div>
+      <div><dt>60일 최고 종가 대비</dt><dd class="${cls(row.drop60)}">${signed(row.drop60, 1, "%")}</dd></div>
+    </dl>
+  </li>`;
+}
+
+function renderDiscovery() {
+  const el = $("#discovery-body");
+  const scan = state.discovery;
+  if (!scan) {
+    el.innerHTML = `<p class="hint">${scan === undefined ? "발굴 기록을 불러오는 중입니다." : "이 기준일에는 저장된 발굴 기록이 없습니다."}</p>`;
+    return;
+  }
+  const onlyDay = $("#discovery-period").value === "day";
+  const watchOnly = $("#discovery-watch").checked;
+  const seen = new Set();
+  const rows = scan.items.filter((row) => {
+    if ((onlyDay && row.date !== scan.date) || (watchOnly && !state.watch[row.code]) || seen.has(row.code)) return false;
+    seen.add(row.code);
+    return true;
+  });
+  if (!rows.length) {
+    el.innerHTML = `<p class="hint">${watchOnly ? "선택한 기간에 포착된 관심 종목이 없습니다." : "선택한 기간에 포착된 종목이 없습니다."}</p>`;
+    return;
+  }
+  const list = (items) => `<ul class="discovery-list">${items.map(discoveryRow).join("")}</ul>`;
+  const first = 12;
+  el.innerHTML = `<p class="hint">포착 ${num(rows.length)}종목 · 최근 포착일과 평균 거래대금 순<br>
+    배수와 평균 거래대금은 발생일 직전 ${scan.baseline}거래일 기준입니다.${rows.some((row) => row.volume_ratio == null && row.value_ratio != null) ? " 거래량 자료가 없는 날은 거래대금 배수를 표시합니다." : ""}</p>
+    ${list(rows.slice(0, first))}
+    ${rows.length > first ? `<details class="rules"><summary>나머지 ${num(rows.length - first)}종목 보기</summary>${list(rows.slice(first))}</details>` : ""}`;
+}
+
 /* ---------------- 관심 종목 (☆ 눌러 저장, 이 브라우저에만) ---------------- */
 
 const starBtn = (x) => {
@@ -1163,6 +1240,7 @@ document.addEventListener("click", (e) => {
     s.classList.toggle("on", on); s.textContent = on ? "★" : "☆"; s.setAttribute("aria-pressed", on);
   });
   renderWatch();
+  renderDiscovery();
   renderToday();
 });
 
@@ -3025,7 +3103,7 @@ function renderRules() {
 function valueRules(v, eok) {
   return `<h3>저평가</h3>
     <ul><li>시가총액 ${eok(v.min_cap)} 이상, 거래대금 ${eok(v.min_value)} 이상 (기사 없어도 됨)</li>
-    <li>60일 최고가 대비 ${v.min_drop}% 이상 하락</li><li>PBR이 최근 1년(분기마다 1번, 4번) 중앙값의 ${Math.round(v.max_pbr_ratio * 100)}% 이하</li>
+    <li>60일 최고 종가 대비 ${v.min_drop}% 이상 하락</li><li>PBR이 최근 1년(분기마다 1번, 4번) 중앙값의 ${Math.round(v.max_pbr_ratio * 100)}% 이하</li>
     <li>절대 수준도 싼 편: PER ${v.max_per ?? "–"} 이하, PBR ${v.max_pbr ?? "–"} 이하 (1년 내내 급등했던 종목 제외)</li>
     <li>흑자이고, EPS가 1년 전의 ${Math.round(v.min_eps_ratio * 100)}% 이상 (KRX EPS는 결산 실적이라 늦게 바뀜)</li></ul>
     <p>주목 신호 (걸러내는 조건 아님, 카드에 따로 표시): 큰손 5일 순매수, 최근 3일 소식, 5일 평균 거래대금이 20일 평균의 1.3배 이상, 최근 10일 최저가보다 5% 이상 위. 2개 이상이면 '다시 주목받는 중'.</p>`;
@@ -3107,6 +3185,7 @@ function showViewTab(tab) {
   const listBounds = viewTabList.getBoundingClientRect();
   if (tabBounds.left < listBounds.left) viewTabList.scrollLeft += tabBounds.left - listBounds.left;
   if (tabBounds.right > listBounds.right) viewTabList.scrollLeft += tabBounds.right - listBounds.right;
+  if (tab.id === "tab-discovery") loadDiscovery();
   fitAll();
 }
 

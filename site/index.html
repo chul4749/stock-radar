@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261210-tabs">
+<link rel="stylesheet" href="style.css?v=20261210-discovery">
 <link rel="icon" href="./favicon.ico?v=20261210" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" href="./favicon-32.png?v=20261210" sizes="32x32"><link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20261210" sizes="any"><link rel="apple-touch-icon" href="./apple-touch-icon.png?v=20261210" sizes="180x180">
 </head>
 <body>
@@ -27,6 +27,7 @@
   <nav class="view-tabs" aria-label="주식 레이더 메뉴" role="tablist">
     <a id="tab-today" href="#today" role="tab" aria-controls="panel-today" aria-selected="true" tabindex="0">오늘</a>
     <a id="tab-filter" href="#filter" role="tab" aria-controls="panel-filter" aria-selected="false" tabindex="-1">종목</a>
+    <a id="tab-discovery" href="#discovery" role="tab" aria-controls="panel-discovery" aria-selected="false" tabindex="-1">발굴</a>
     <a id="tab-turn" href="#turn" role="tab" aria-controls="panel-turn" aria-selected="false" tabindex="-1">시장</a>
     <a id="tab-sectors" href="#sectors" role="tab" aria-controls="panel-sectors" aria-selected="false" tabindex="-1">돈 흐름</a>
     <a id="tab-replay" href="#replay" role="tab" aria-controls="panel-replay" aria-selected="false" tabindex="-1">급등 복기</a>
@@ -64,6 +65,21 @@
         <summary>필터 기준 보기</summary>
         <div id="rules"></div>
       </details>
+    </section>
+  </div>
+
+  <div id="panel-discovery" role="tabpanel" aria-labelledby="tab-discovery" tabindex="0" hidden>
+    <section class="block" id="discovery">
+      <h2>종목 발굴</h2>
+      <div class="discovery-controls">
+        <label>기간 <select id="discovery-period">
+          <option value="day">기준일</option>
+          <option value="recent">최근 6거래일</option>
+        </select></label>
+        <label class="opt"><input type="checkbox" id="discovery-watch"> 관심 종목만</label>
+      </div>
+      <p class="hint">코스피·코스닥 보통주에서 5·20일선 골든크로스 또는 종가의 20일선 상향 돌파를 찾습니다.</p>
+      <div id="discovery-body" aria-live="polite"></div>
     </section>
   </div>
 
@@ -176,6 +192,6 @@
     <div id="detail-body"></div>
   </div>
 </dialog>
-<script src="app.js?v=20261210-tabs"></script>
+<script src="app.js?v=20261210-discovery"></script>
 </body>
 </html>

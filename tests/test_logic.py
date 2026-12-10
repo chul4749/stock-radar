@@ -1450,3 +1450,32 @@ def test_naver_credit_pages_and_units(monkeypatch):
     assert rows[-1]["TMPV2"] == 24653000.0     # 억 원 → 백만 원 (FreeSIS와 같은 단위)
     s = logic.credit_summary(rows, None)
     assert s["loan"]["value"] == 246530.0 and s["loan"]["kospi"] is None
+
+
+def test_discovery_uses_only_prior_sessions_for_trade_baseline():
+    days = pd.bdate_range("2026-09-01", periods=61).strftime("%Y%m%d")
+    code = "005930"
+    prices = pd.DataFrame({code: [100] * 59 + [110, 111]}, index=days)
+    turnover = pd.DataFrame({code: [5 * EOK] * 59 + [15 * EOK, 9 * EOK]}, index=days)
+    volume = pd.DataFrame({code: [100] * 59 + [200, 300]}, index=days)
+    stocks = {code: {"m": "P", "n": "삼성전자"}}
+    breaks = prices < 0
+
+    scan = logic.discovery_scan(prices, turnover, breaks, stocks, volume)
+    assert scan["date"] == days[-1]
+    assert len(scan["items"]) == 1
+    row = scan["items"][0]
+    assert row["date"] == days[-2]
+    assert row["signals"] == ["cross", "recovery"]
+    assert row["volume_ratio"] == 2
+    assert row["value_ratio"] == 3
+    assert row["avg_value_eok"] == 5
+    assert row["value_eok"] == 15
+    assert row["drop60"] == 0
+
+    cached = logic.discovery_scan(prices, turnover, breaks, stocks)["items"][0]
+    assert cached["volume_ratio"] is None
+    assert cached["value_ratio"] == 3
+
+    breaks.loc[days[-2], code] = True
+    assert not logic.discovery_scan(prices, turnover, breaks, stocks, volume)["items"]
