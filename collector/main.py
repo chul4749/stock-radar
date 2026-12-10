@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from . import etf, logic, reindex, sources
+from . import discovery_chart, etf, logic, reindex, sources
 from .util import EOK, KST, log
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -521,6 +521,9 @@ def main(argv):
                             "reports": (reports or {}).get("updated"), "search": made.strftime("%Y%m%d") if search_top else None}}
 
     safe("종목 발굴", lambda: write_discovery(base, daily, days, closes, values, breaks, idx["stocks"]), errors)
+    safe("발굴 상세 차트", lambda: discovery_chart.write_bundle(
+        DATA, base, daily, {c: universe_all[c] for c in idx["stocks"]},
+        [item for items in dart_days.values() for item in items], (dart_sig or {}).get("events", [])), errors)
     out = {
         "version": 1,
         "record": record,
@@ -1015,6 +1018,8 @@ def write_chart_shards(base, closes, net, stocks, highs=None, lows=None, values=
     d = os.path.join(DATA, "charts")
     os.makedirs(d, exist_ok=True)
     for n in os.listdir(d):
+        if not n.endswith(".json"):
+            continue
         try:
             with open(os.path.join(d, n), encoding="utf-8") as f:
                 if json.load(f).get("date", "") > base:

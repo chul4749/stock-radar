@@ -1144,7 +1144,7 @@ function discoveryRow(row) {
   const ratioLabel = row.volume_ratio == null ? "거래대금 배수" : "거래량 배수";
   return `<li class="tile">
     <div class="discovery-head">
-      <div><button type="button" class="lnk" data-stock="${esc(row.code)}"><b>${esc(row.name)}</b></button>
+      <div><button type="button" class="lnk" data-stock="${esc(row.code)}" data-discovery><b>${esc(row.name)}</b></button>
         <small>${row.market === "P" ? "코스피" : "코스닥"} · ${ymd(row.date).slice(5)} 포착</small></div>
       <b>${num(row.close)}원</b>
       ${starBtn({ ...row, code: esc(row.code) })}
@@ -2833,7 +2833,14 @@ function setupSearch() {
   });
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-stock]");
-    if (b) { list.hidden = true; q.value = ""; openStock(b.dataset.stock); return; }
+    if (b) {
+      list.hidden = true;
+      q.value = "";
+      const code = b.dataset.stock;
+      const scan = b.hasAttribute("data-discovery") && state.discovery;
+      openStock(code, scan ? { date: scan.date, signals: scan.items.filter(row => row.code === code) } : null);
+      return;
+    }
     if (!e.target.closest(".search")) list.hidden = true;
   });
 }
@@ -2961,7 +2968,7 @@ function surgeNote(days, closes) {
     <p class="hint">자세히는 '급등 복기 → 가진 종목이 급등했다면'. 매도 추천이 아니라 지난 기록이에요.</p></div>`;
 }
 
-async function openStock(code) {
+async function openStock(code, discovery = null) {
   const db = await loadStocks();
   const s = db && db.stocks[code];
   if (!s) return;
@@ -2991,6 +2998,7 @@ async function openStock(code) {
   const block = (g, pre, bits, labels, why) => `<li><div class="row"><b>${TAB_NAME[g]}</b>${verdict(g, pre, bits, labels, why)}</div>
     <ul class="checks">${pre.map(([ok, l]) => gate(ok, l)).join("")}${bits ? list(bits, labels) : ""}</ul></li>`;
   const trend = s.g20 == null ? "–" : s.g20 > 0 && s.g60 > 0 ? "오르는 흐름 (20·60일 평균 위)" : s.g20 < 0 && s.g60 < 0 ? "내리는 흐름 (20·60일 평균 아래)" : "섞여 있음";
+  disposeDiscoveryChart();
   $("#detail-body").innerHTML = `<div class="hd"><a class="nm" href="https://m.stock.naver.com/domestic/stock/${code}" target="_blank" rel="noopener">${esc(s.n)}<span class="mk">${s.m === "P" ? "KOSPI" : "KOSDAQ"} ${code}${s.s ? " · " + esc(s.s) : ""}</span></a>
       <div class="px">${starBtn({ code, name: s.n, close: s.c, date: db.date })}<b>${num(s.c)}</b><span class="${cls(s.ch)}">${signed(s.ch, 1, "%")}</span></div></div>
     <p class="hint">${ymd(db.date)} 기준 · 시총 ${eokText(s.cap)} · 거래대금 ${num(s.v)}억${tabs.length ? ` · <b>오늘 ${tabs.join("·")} 후보</b>` : ""}</p>
@@ -3003,7 +3011,7 @@ async function openStock(code) {
       <div><small>PER · PBR</small><b>${s.per == null ? "–" : num(s.per, 1)} · ${s.pbr == null ? "–" : num(s.pbr, 2)}</b><small>${s.mul != null ? `거래 평소의 ${num(s.mul, 1)}배` : ""}</small></div>
     </div>
     <p class="hint">흐름: ${trend}${s.dr != null ? ` · 60일 고점보다 −${num(s.dr, 1)}%` : ""}</p>
-    ${chartHtml}
+    ${discovery ? discoveryDetailShell() : chartHtml}
     ${cx ? ownBlock(cx, chs.days.slice(-cx.c.length)) : ""}
     ${cx ? surgeNote(chs.days.slice(-cx.c.length), cx.c) : ""}
     ${cx && cx.vp ? vpBlock(cx.vp) : ""}
@@ -3015,6 +3023,7 @@ async function openStock(code) {
     <p class="hint">조건에 다 맞아도 매수 추천은 아닙니다. 네이버에서 더 보려면 이름을 누르세요.</p>`;
   openDialog();
   $("#detail .dlg-in").scrollTop = 0;
+  if (discovery) renderDiscoveryDetail(code, discovery, $("#discovery-detail"));
 }
 
 // 팝업 열기: 뒤 화면 고정, 맨 위부터 보이게
@@ -3025,7 +3034,10 @@ function openDialog() {
   $("#detail .dlg-in").scrollTop = 0;
 }
 try {
-  $("#detail").addEventListener("close", () => document.documentElement.classList.remove("modal-open"));
+  $("#detail").addEventListener("close", () => {
+    document.documentElement.classList.remove("modal-open");
+    disposeDiscoveryChart();
+  });
 } catch (e) { /* 무시 */ }
 
 function openDetail(code) {
@@ -3035,6 +3047,7 @@ function openDetail(code) {
   const groups = ["swing", "scalp", "value"].filter((g) => (f[g] || []).some((y) => y.code === code)).map((g) => TAB_NAME[g]);
   const q = x.quality || {};
   const fl = x.flow;
+  disposeDiscoveryChart();
   $("#detail-body").innerHTML = `${cardHead(x)}
     <p class="hint">${groups.join(" · ")} 후보${x.sector ? " · " + esc(x.sector) : ""} · 기준일 시총 ${eokText(x.cap_eok)} · 거래대금 ${num(x.value_eok)}억</p>
     ${companyBlock(x)}

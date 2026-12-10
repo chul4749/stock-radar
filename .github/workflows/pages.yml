@@ -32,6 +32,27 @@ jobs:
             mkdir -p site/data && git archive FETCH_HEAD | tar -x -C site/data
           fi
           rm -rf site/data/hist   # 200일선용 긴 종가 기록은 수집용 (화면 배포엔 안 넣음)
+      - name: 발굴 일봉 초기 수집 여부
+        id: candles
+        run: |
+          if [ ! -f site/data/charts/candles/disclosures.json ]; then
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.candles.outputs.bootstrap == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 발굴 일봉·공시 초기 수집
+        if: steps.candles.outputs.bootstrap == 'true'
+        timeout-minutes: 18
+        env:
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          pip install -r requirements.txt
+          python -m collector.discovery_chart site/data
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/
