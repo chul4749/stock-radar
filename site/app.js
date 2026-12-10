@@ -1962,7 +1962,7 @@ function renderReplay() {
   el.innerHTML = `<p class="hint">${rp.rules.r5 ? `최근 5일 동안 크게 오른 종목(5일 +${rp.rules.r5}% 또는 하루 +${rp.rules.d1}%)을` : `최근 5일 중 하루에 +${rp.rules.d1}% 넘게 급등한 종목을`} 거꾸로 따라가 봅니다. 급등 전에 어떤 신호가 며칠 먼저 있었는지, 우리가 언제 잡았는지 보여 줘요.${infoBtn("replay")}</p>${infoBox("replay")}<p class="hint kdleg">${kindTag(false)} = 그 종목 주가가 실제로 오르내린 % · ${kindTag(true)} = 같은 기간 지수나 다른 종목보다 몇 % 더(덜) 올랐나 (숫자 아래에 무엇과 비교했는지 적혀 있어요)</p>
     ${rp.movers.length ? `<ul class="fit movers">${rp.movers.slice(0, 4).map(moverCard).join("")}</ul>` : `<p class="hint">최근 5일 급등주가 없습니다.</p>`}
     ${rp.movers.length > 4 ? `<details class="rules"><summary>급등주 ${rp.movers.length - 4}개 더 보기</summary><ul class="fit movers">${rp.movers.slice(4).map(moverCard).join("")}</ul></details>` : ""}
-    <p class="hint">급등 뒤 흐름·가진 종목이 급등했을 때·신호 검증은 아래 <a href="#research">연구 자료</a>로 옮겼어요.</p>`;
+    <p class="hint">급등 뒤 흐름·가진 종목이 급등했을 때·신호 검증은 <a href="#research">연구 탭</a>에서 볼 수 있어요.</p>`;
   const rb = $("#research-body");
   if (rb) rb.innerHTML = `<p class="hint kdleg">${kindTag(false)} = 그 종목 주가가 실제로 오르내린 % · ${kindTag(true)} = 같은 기간 지수나 다른 종목보다 몇 % 더(덜) 올랐나</p>${holdBlock(rp.follow && rp.follow.hold)}${ft}${vt}${preBlock(rp.precursor)}${waveBlock(rp.wave3)}`;
 }
@@ -3085,32 +3085,64 @@ try {
 
 init();
 
-/* ---------------- 바로 가기 (위에 붙은 줄) ---------------- */
+/* ---------------- 화면 탭 ---------------- */
 
-// 지금 보고 있는 구역을 바로 가기 줄에 표시. 섹션 → 바로 가기 묶음
-const JUMP_OF = { morning: "today", today: "today", filter: "filter", turn: "turn", temp: "turn", regime: "turn",
-  sectors: "sectors", themes: "sectors", managers: "sectors", replay: "replay", score: "score", research: "research", myths: "research", glossary: "research" };
-function updateJump() {
-  const bar = document.querySelector(".bar");
-  if (!bar) return;
-  const h = bar.getBoundingClientRect().height;
-  document.documentElement.style.setProperty("--bar-h", `${Math.ceil(h) + 4}px`);
-  let cur = "today";
-  document.querySelectorAll("main section.block").forEach((s) => {
-    if (!s.hidden && s.getBoundingClientRect().top <= h + 40) cur = JUMP_OF[s.id] || cur;
-  });
-  document.querySelectorAll(".jump a").forEach((a) => {
-    const on = a.getAttribute("href") === `#${cur}`;
-    if (on !== a.classList.contains("on")) {
-      a.classList.toggle("on", on);
-      if (on) a.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  });
+const viewTabList = document.querySelector(".view-tabs");
+const viewTabs = Array.from(viewTabList.querySelectorAll('[role="tab"]'));
+
+function viewTabFromHash(hash) {
+  const section = document.getElementById(hash.slice(1));
+  const panel = section?.closest('[role="tabpanel"]');
+  return panel && document.getElementById(panel.getAttribute("aria-labelledby"));
 }
-let jumpRaf = 0;
-window.addEventListener("scroll", () => { cancelAnimationFrame(jumpRaf); jumpRaf = requestAnimationFrame(updateJump); }, { passive: true });
-window.addEventListener("resize", updateJump);
-updateJump();
+
+function showViewTab(tab) {
+  for (const candidate of viewTabs) {
+    const selected = candidate === tab;
+    candidate.setAttribute("aria-selected", selected);
+    candidate.tabIndex = selected ? 0 : -1;
+    document.getElementById(candidate.getAttribute("aria-controls")).hidden = !selected;
+  }
+  const tabBounds = tab.getBoundingClientRect();
+  const listBounds = viewTabList.getBoundingClientRect();
+  if (tabBounds.left < listBounds.left) viewTabList.scrollLeft += tabBounds.left - listBounds.left;
+  if (tabBounds.right > listBounds.right) viewTabList.scrollLeft += tabBounds.right - listBounds.right;
+  fitAll();
+}
+
+function showViewFromLocation() {
+  showViewTab(viewTabFromHash(location.hash) || viewTabs[0]);
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const tab = viewTabFromHash(link.hash);
+  if (!tab) return;
+  event.preventDefault();
+  if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+  showViewFromLocation();
+  if (link !== tab) {
+    document.getElementById(tab.getAttribute("aria-controls")).focus({ preventScroll: true });
+  }
+});
+
+viewTabList.addEventListener("keydown", (event) => {
+  const index = viewTabs.indexOf(event.target);
+  if (index === -1) return;
+  const last = viewTabs.length - 1;
+  const next = { ArrowLeft: index > 0 ? index - 1 : last,
+    ArrowRight: index < last ? index + 1 : 0, Home: 0, End: last, " ": index }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  viewTabs[next].click();
+  viewTabs[next].focus({ preventScroll: true });
+});
+
+window.addEventListener("hashchange", showViewFromLocation);
+showViewTab(viewTabFromHash(location.hash) || viewTabs[0]);
 
 /* ---------------- 넘침 찾기 (주소 끝에 ?debug=1) ---------------- */
 
