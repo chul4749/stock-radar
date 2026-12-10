@@ -1,43 +1,129 @@
-.discovery-detail { margin: 12px 0 18px; }
-.discovery-detail h3 { margin-bottom: 3px; }
-.discovery-chart-quote { font-size: 12px; color: var(--sub); min-height: 1.5em; }
-.discovery-pin-list, .discovery-ranges { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
-.discovery-pin-list button, .discovery-ranges button { font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--text); cursor: pointer; }
-.discovery-pin-list button[aria-pressed="true"], .discovery-ranges button[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }
-.discovery-filing { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); overflow-wrap: anywhere; }
-.discovery-filing article + article { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 9px; }
-.discovery-filing p { margin: 3px 0; }
-.discovery-filing dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 3px 8px; margin: 6px 0; font-size: 13px; }
-.discovery-filing dt { color: var(--sub); }
-.discovery-filing dd { margin: 0; }
-.discovery-key { display: flex; flex-wrap: wrap; gap: 2px 12px; }
-.discovery-key[hidden] { display: none; }
-.discovery-key i { font-style: normal; }
-.discovery-cross-key { color: #16815d; }
-.discovery-recovery-key { color: #2074bb; }
-.discovery-filing-key { color: #7c58c4; }
-
-dialog#detail:has(.discovery-detail) { width: min(780px, calc(100vw - 20px)); }
+dialog#detail:has(.discovery-detail) { width: min(790px, calc(100vw - 20px)); }
 #detail:has(.discovery-detail) .hd { padding-right: 2px; }
 #detail:has(.discovery-detail) .nm { overflow-wrap: anywhere; }
-#detail:has(.discovery-detail) .px > b { font-size: 19px; }
-.discovery-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
-.discovery-toolbar[hidden] { display: none; }
-.discovery-chart-mode { font-size: 12px; color: var(--sub); padding-inline: 3px; }
-.discovery-chart { height: clamp(310px, 52dvh, 500px); min-width: 0; margin-block: 4px; }
-.discovery-chart-quote { padding: 7px 9px; background: var(--neutral-bg); border-radius: 8px; font-variant-numeric: tabular-nums; }
-.discovery-chart-quote[hidden] { display: none; }
-.discovery-quote-date { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 10px; }
-.discovery-chart-quote dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 4px 0 0; }
-.discovery-chart-quote dl div { display: flex; gap: 4px; flex-wrap: wrap; align-items: baseline; }
-.discovery-chart-quote dd { margin: 0; color: var(--text); font-weight: 600; }
-.discovery-key { font-size: 12px; color: var(--sub); }
-.discovery-ma20-key { color: #bc6500; }
-.discovery-stock-metrics, .discovery-filings { margin-top: 10px; }
-.discovery-filing { margin-top: 8px; }
+#detail:has(.discovery-detail) .px > b { font-size: 21px; }
+
+.discovery-detail { margin: 12px 0 20px; }
+.discovery-chart-card {
+  background: #121e2b;
+  border: 1px solid #2a3a4c;
+  border-radius: 17px;
+  color: #e6eef7;
+  min-width: 0;
+  overflow: hidden;
+}
+.discovery-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+  padding: 9px 10px 4px;
+}
+.discovery-toolbar[hidden], .discovery-chart-plot[hidden], .discovery-chart-quote[hidden] { display: none; }
+.discovery-ranges { display: flex; gap: 4px; }
+.discovery-ranges button {
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  background: transparent;
+  color: #aebed0;
+  cursor: pointer;
+}
+.discovery-ranges button[aria-pressed="true"] { background: #304457; border-color: #475f78; color: #f0f7ff; }
+.discovery-key { display: flex; gap: 8px; font-size: 12px; color: #adbdcf; white-space: nowrap; }
+.discovery-key i { font-style: normal; font-weight: 800; }
+.discovery-cross-key { color: #4aced0; }
+.discovery-ma20-key { color: #f6bf72; }
+
+.discovery-chart-plot { position: relative; min-width: 0; }
+.discovery-chart { height: clamp(285px, 44dvh, 450px); min-width: 0; isolation: isolate; }
+.discovery-chart-labels { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.discovery-tone-cross { --event-color: #4aced0; --event-text: #086462; --event-fill: #0a303c; }
+.discovery-tone-recovery { --event-color: #f6bf72; --event-text: #8e5006; --event-fill: #382b1c; }
+.discovery-tone-filing { --event-color: #c4a3ff; --event-text: #6537a4; --event-fill: #292543; }
+.discovery-callout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  position: absolute;
+  z-index: 2;
+  pointer-events: auto;
+  white-space: nowrap;
+  background: var(--event-fill);
+  color: var(--event-color);
+  border: 1px solid color-mix(in srgb, var(--event-color) 72%, #121e2b);
+  border-radius: 7px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 3px 10px #0b111c99;
+}
+.discovery-callout:hover { filter: brightness(1.23); }
+.discovery-callout:focus-visible, .discovery-ranges button:focus-visible { outline: 2px solid #e6eef7; outline-offset: 2px; }
+.discovery-callout time { color: #d8e4f2; opacity: .85; font-size: 10px; font-variant-numeric: tabular-nums; }
+.discovery-chart-point, .discovery-chart-leader { position: absolute; background: var(--event-color); }
+.discovery-chart-point {
+  z-index: 1;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: .78;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px #121e2b;
+}
+.discovery-chart-point.featured {
+  width: 10px;
+  height: 10px;
+  opacity: 1;
+  box-shadow: 0 0 0 2px #121e2b, 0 0 0 5px color-mix(in srgb, var(--event-color) 27%, transparent);
+}
+.discovery-chart-leader { height: 1px; opacity: .8; transform-origin: 0 50%; }
+.discovery-callout[hidden], .discovery-chart-point[hidden], .discovery-chart-leader[hidden] { display: none; }
+
+.discovery-chart-quote { margin: 0 10px; padding: 7px 0 2px; border-top: 1px solid #2c3c4d; font-size: 12px; color: #aebdd0; font-variant-numeric: tabular-nums; }
+.discovery-quote-date { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; }
+.discovery-chart-quote dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 3px 0 0; }
+.discovery-chart-quote dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; }
+.discovery-chart-quote dd { margin: 0; color: #e6eef7; font-weight: 700; }
+.discovery-chart-status { margin: 0; padding: 5px 10px 8px; font-size: 11px; color: #aebdd0; }
+
+.discovery-timeline { margin-top: 15px; }
+.discovery-timeline h3, .discovery-stock-metrics h3 { margin: 0 0 8px; font-size: 15px; }
+.discovery-event-list { display: grid; gap: 6px; }
+.discovery-event {
+  padding: 8px 11px 9px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--event-color);
+  border-radius: 10px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+  scroll-margin-block: 8px;
+}
+.discovery-event:focus { outline: 2px solid var(--event-text); outline-offset: -2px; }
+.discovery-event-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: var(--sub); }
+.discovery-event-meta span { font-weight: 750; color: var(--event-text); }
+.discovery-event h4 { margin: 2px 0 1px; font-size: 14px; }
+.discovery-event p { margin: 2px 0; color: var(--sub); font-size: 12px; }
+.discovery-event a { display: inline-block; margin-top: 3px; font-size: 12px; }
+.discovery-event dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2px 8px; margin: 4px 0; font-size: 12px; }
+.discovery-event dt { color: var(--sub); }
+.discovery-event dd { margin: 0; }
+.discovery-stock-metrics { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+
+@media (prefers-color-scheme: dark) {
+  .discovery-event-meta span { color: var(--event-color); }
+}
+@media (min-width: 680px) {
+  .discovery-event-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 520px) {
   dialog#detail:has(.discovery-detail) { width: 100vw; max-width: none; margin-bottom: 0; border-radius: 14px 14px 0 0; }
   #detail:has(.discovery-detail) .dlg-in { padding: 12px 12px 16px; }
-  .discovery-detail { margin: 8px 0 12px; }
-  .discovery-chart-quote dl div { flex-direction: column; gap: 0; }
+  .discovery-detail { margin-block: 9px 14px; }
 }

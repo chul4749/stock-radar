@@ -3000,7 +3000,7 @@ async function openStock(code, discovery = null) {
   const trend = s.g20 == null ? "–" : s.g20 > 0 && s.g60 > 0 ? "오르는 흐름 (20·60일 평균 위)" : s.g20 < 0 && s.g60 < 0 ? "내리는 흐름 (20·60일 평균 아래)" : "섞여 있음";
   disposeDiscoveryChart();
   const headerPrice = discovery && discovery.date !== db.date ? null : s.c;
-  const stockHeader = `<div class="hd"><a class="nm" href="https://m.stock.naver.com/domestic/stock/${code}" target="_blank" rel="noopener">${esc(s.n)}<span class="mk">${s.m === "P" ? "KOSPI" : "KOSDAQ"} ${code}${s.s ? " · " + esc(s.s) : ""}</span></a>
+  const stockHeader = `<div class="hd"><a class="nm" href="https://m.stock.naver.com/domestic/stock/${code}" target="_blank" rel="noopener">${esc(s.n)}<span class="mk">${s.m === "P" ? "KOSPI" : "KOSDAQ"} ${code}${!discovery && s.s ? " · " + esc(s.s) : ""}</span></a>
       <div class="px">${starBtn({ code, name: s.n, close: s.c, date: db.date })}<b${discovery ? ' data-discovery-price' : ""}>${num(headerPrice)}</b>${headerPrice == null ? "" : ` <span class="${cls(s.ch)}">${signed(s.ch, 1, "%")}</span>`}</div></div>`;
   const stockDetails = `<p class="hint">${ymd(db.date)} 기준 · 시총 ${eokText(s.cap)} · 거래대금 ${num(s.v)}억${tabs.length ? ` · <b>오늘 ${tabs.join("·")} 후보</b>` : ""}</p>
     ${s.x ? `<div class="earnwarn">⚠ 위험 공시·투자주의로 후보에서 뺀 종목: ${s.x.map(esc).join(", ")}</div>` : ""}
@@ -3023,7 +3023,7 @@ async function openStock(code, discovery = null) {
     ${finHtml}
     <p class="hint">조건에 다 맞아도 매수 추천은 아닙니다. 네이버에서 더 보려면 이름을 누르세요.</p>`;
   $("#detail-body").innerHTML = discovery
-    ? `${stockHeader}${discoveryDetailShell()}<details class="rules discovery-stock-metrics"><summary>수급·재무·후보 조건</summary>${stockDetails}</details>`
+    ? `${stockHeader}${discoveryDetailShell()}<section class="discovery-stock-metrics"><h3>수급·재무</h3>${stockDetails}</section>`
     : stockHeader + stockDetails;
   openDialog();
   $("#detail .dlg-in").scrollTop = 0;

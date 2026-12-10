@@ -1,58 +1,90 @@
 "use strict";
 
 const DISCOVERY_CHART_PATH = "./vendor/lightweight-charts-5.0.9.mjs";
-const DISCLOSURE_COLOR = "#7c58c4";
-const CROSS_COLOR = "#16815d";
-const RECOVERY_COLOR = "#2074bb";
+const DISCLOSURE_COLOR = "#c4a3ff";
+const CROSS_COLOR = "#4aced0";
+const RECOVERY_COLOR = "#f6bf72";
 const isoDay = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 let liveDiscoveryChart;
+let disposeChartLabels;
 
 function discoveryDetailShell() {
   return `<section class="discovery-detail" id="discovery-detail" aria-label="일봉·거래량과 공시">
-    <div class="discovery-toolbar" hidden>
-      <div class="discovery-ranges" role="group" aria-label="차트 표시 기간">
-        <button type="button" data-bars="20" aria-pressed="false">20일</button>
-        <button type="button" data-bars="60" aria-pressed="false">60일</button>
-        <button type="button" data-bars="all" aria-pressed="false">전체</button>
+    <div class="discovery-chart-card">
+      <div class="discovery-toolbar" hidden>
+        <div class="discovery-ranges" role="group" aria-label="차트 표시 기간">
+          <button type="button" data-bars="20" aria-pressed="false">20일</button>
+          <button type="button" data-bars="60" aria-pressed="false">60일</button>
+          <button type="button" data-bars="all" aria-pressed="false">전체</button>
+        </div>
+        <div class="discovery-key"><span><i class="discovery-cross-key">─</i> 5일선</span>
+          <span><i class="discovery-ma20-key">─</i> 20일선</span></div>
       </div>
-      <span class="discovery-chart-mode"></span>
+      <div class="discovery-chart-plot" hidden>
+        <div class="discovery-chart" aria-label="가격 및 거래량 차트"></div>
+        <div class="discovery-chart-labels"></div>
+      </div>
+      <div class="discovery-chart-quote" hidden></div>
+      <p class="discovery-chart-status">차트를 불러오는 중입니다.</p>
     </div>
-    <div class="discovery-chart-quote" hidden></div>
-    <div class="discovery-chart" hidden></div>
-    <p class="hint discovery-chart-status">차트를 불러오는 중입니다.</p>
-    <div class="discovery-key" hidden>
-      <span><i class="discovery-cross-key">▲</i> 골든크로스</span><span><i class="discovery-recovery-key">■</i> 20일선 돌파</span><span><i class="discovery-filing-key">●</i> 공시</span>
-      <span><i class="discovery-cross-key">—</i> 5일선 <i class="discovery-ma20-key">—</i> 20일선</span>
-    </div>
-    <div class="discovery-filing" aria-live="polite" hidden></div>
-    <details class="rules discovery-filings" hidden>
-      <summary>주요 공시 목록</summary>
-      <div class="discovery-pin-list"></div>
-    </details>
+    <section class="discovery-timeline" aria-label="발굴 신호와 주요 공시"></section>
   </section>`;
 }
 
 function disposeDiscoveryChart() {
+  disposeChartLabels?.();
+  disposeChartLabels = null;
   liveDiscoveryChart?.remove();
   liveDiscoveryChart = null;
 }
 
-function showDiscoveryFiling(root, date, events) {
-  const panel = root.querySelector(".discovery-filing");
-  panel.hidden = false;
-  root.querySelectorAll("[data-filing-day]").forEach(button => {
-    button.setAttribute("aria-pressed", button.dataset.filingDay === date);
+const signalLabel = kind => kind === "cross" ? "골든크로스" : "20일선 돌파";
+
+function filingLabel(kind) {
+  if (kind === "임원·주요주주 주식 매수") return "내부자 매수";
+  if (kind === "5% 이상 보유자 장내매수") return "5% 보유자 매수";
+  if (kind === "자사주 취득 결정") return "자사주 취득";
+  return kind;
+}
+
+function discoveryEventCard(event, id, body) {
+  return `<article class="discovery-event discovery-tone-${event.type}" id="${id}" tabindex="-1">
+    <div class="discovery-event-meta"><span>${esc(event.badge)}</span><time datetime="${isoDay(event.date)}">${ymd(event.date)}</time></div>
+    <h4>${esc(event.title)}</h4>${body}</article>`;
+}
+
+function fillDiscoveryTimeline(root, events, signalRows) {
+  const signals = signalRows.flatMap(row => row.signals.map(type => ({
+    date: row.date, type, title: signalLabel(type), badge: "발굴 신호",
+    summary: type === "cross" ? "5일 이동평균선이 20일 이동평균선 위로 올라섰습니다." : "마감 가격이 20일 이동평균선 위로 올라섰습니다.",
+  })));
+  const waiting = [...signals, ...events.map(event => ({ ...event, type: "filing", badge: filingLabel(event.kind) }))]
+    .sort((a, b) => b.date.localeCompare(a.date) || Number(a.type === "filing") - Number(b.type === "filing"));
+  const byDate = new Map();
+  const cards = waiting.map((event, index) => {
+    const id = `discovery-event-${index}`;
+    event.id = id;
+    if (event.type === "filing") {
+      if (!byDate.has(event.date)) byDate.set(event.date, []);
+      byDate.get(event.date).push(event);
+    }
+    const summary = event.type === "filing" && !event.facts?.length && /(?:관련 공시가 접수됐습니다|공시가 확인됐습니다)\.$/.test(event.summary)
+      ? "저장된 핵심 수치가 없습니다." : event.summary;
+    const facts = event.facts?.length ? `<dl>${event.facts.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>` : "";
+    const link = /^\d{14}$/.test(event.receipt || "") ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${event.receipt}" target="_blank" rel="noopener noreferrer">DART 원문 보기</a>` : "";
+    return discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${link}`);
   });
-  panel.innerHTML = `<p class="hint">원문 링크는 DART에서 열립니다. 접속이 제한된 곳에서도 아래 요약을 읽을 수 있습니다.</p>
-    ${events.map(event => `<article>
-      <small>${ymd(event.date)} · ${esc(event.kind)}</small>
-      <p><b>${esc(event.title)}</b></p>
-      <p>${esc(event.summary)}</p>
-      ${event.facts?.length ? `<dl>${event.facts.map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>` : `<p class="hint">본문의 핵심 수치를 저장한 기록이 없습니다.</p>`}
-      ${/^\d{14}$/.test(event.receipt) ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${event.receipt}" target="_blank" rel="noopener noreferrer">DART 원문 보기</a>
-      <small> · 접수번호 ${event.receipt}</small>` : ""}
-    </article>`).join("")}`;
-  panel.scrollIntoView({ block: "nearest" });
+  root.querySelector(".discovery-timeline").innerHTML = cards.length
+    ? `<h3>발굴 신호와 주요 공시</h3><div class="discovery-event-list">${cards.join("")}</div>`
+    : '<p class="hint">저장된 신호와 주요 공시가 없습니다.</p>';
+  return { signals, byDate };
+}
+
+function focusDiscoveryEvent(root, event) {
+  const card = root.querySelector(`#${event.id}`);
+  if (!card) return;
+  card.focus({ preventScroll: true });
+  card.scrollIntoView({ block: "nearest", behavior: "instant" });
 }
 
 function averageSeries(rows, count) {
@@ -63,26 +95,108 @@ function averageSeries(rows, count) {
   });
 }
 
-function chartColor(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function chartLabels(chart, priceSeries, layer, annotations, onSelect) {
+  const labels = annotations.map(item => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `discovery-callout discovery-tone-${item.type}`;
+    button.setAttribute("aria-label", `${ymd(item.event.date)} ${item.text} 자세히`);
+    const stamp = document.createElement("time");
+    stamp.dateTime = isoDay(item.event.date);
+    stamp.textContent = ymd(item.event.date).slice(5);
+    const title = document.createElement("strong");
+    title.textContent = item.text;
+    button.append(stamp, title);
+    button.addEventListener("click", () => onSelect(item.event));
+    const point = document.createElement("i");
+    point.className = `discovery-chart-point discovery-tone-${item.type}`;
+    const leader = document.createElement("i");
+    leader.className = `discovery-chart-leader discovery-tone-${item.type}`;
+    button.hidden = point.hidden = leader.hidden = true;
+    layer.append(leader, point, button);
+    return { ...item, button, point, leader };
+  });
+
+  let frame = 0;
+  function render() {
+    frame = 0;
+    const timeScale = chart.timeScale();
+    const width = timeScale.width();
+    const height = chart.panes()[0].getHeight();
+    const visible = [];
+    for (const item of labels) {
+      const end = timeScale.timeToCoordinate(item.time);
+      const start = item.previous ? timeScale.timeToCoordinate(item.previous) : null;
+      const x = end == null ? null : start == null ? end : start + (end - start) * item.fraction;
+      const y = priceSeries.priceToCoordinate(item.price);
+      item.point.hidden = x == null || y == null || x < 4 || x > width - 4 || y < 4 || y > height - 4;
+      if (item.point.hidden) continue;
+      item.point.style.left = `${x}px`;
+      item.point.style.top = `${y}px`;
+      visible.push({ ...item, x, y });
+    }
+
+    // Make each latest visible event readable. Older anchors stay on their original dates.
+    const usedTypes = new Set(), placed = [], featured = new Set();
+    for (const item of visible.reverse()) {
+      if (usedTypes.has(item.type)) continue;
+      item.button.hidden = false;
+      const w = item.button.offsetWidth, h = item.button.offsetHeight;
+      const left = Math.max(7, Math.min(width - w - 7, item.x - w / 2));
+      const clampY = value => Math.max(6, Math.min(height - h - 6, value));
+      const choices = [-26 - h, 27, -54 - h, 55, -82 - h, 83].map(d => clampY(item.y + d));
+      const top = choices.find(t => placed.every(p => left + w + 6 < p.left || p.right + 6 < left || t + h + 6 < p.top || p.bottom + 6 < t));
+      if (top == null) continue;
+      usedTypes.add(item.type);
+      placed.push({ left, right: left + w, top, bottom: top + h });
+      item.button.style.left = `${left}px`;
+      item.button.style.top = `${top}px`;
+      featured.add(item.button);
+      const dx = Math.max(left + 5, Math.min(left + w - 5, item.x)) - item.x;
+      const dy = (top > item.y ? top : top + h) - item.y;
+      item.leader.hidden = false;
+      Object.assign(item.leader.style, {
+        left: `${item.x}px`, top: `${item.y}px`, width: `${Math.hypot(dx, dy)}px`,
+        transform: `rotate(${Math.atan2(dy, dx)}rad)`,
+      });
+    }
+    for (const { button, leader, point } of labels) {
+      const active = featured.has(button);
+      if (button.hidden === active) button.hidden = !active;
+      if (leader.hidden === active) leader.hidden = !active;
+      point.classList.toggle("featured", active);
+    }
+  }
+  const refresh = () => { if (!frame) frame = requestAnimationFrame(render); };
+  const resize = new ResizeObserver(refresh);
+  resize.observe(layer);
+  chart.timeScale().subscribeVisibleLogicalRangeChange(refresh);
+  chart.subscribeCrosshairMove(refresh);
+  refresh();
+  return () => {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    chart.timeScale().unsubscribeVisibleLogicalRangeChange(refresh);
+    chart.unsubscribeCrosshairMove(refresh);
+  };
 }
 
-function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
+function mountDiscoveryChart(lwc, root, rows, signals, filingByDate) {
   const host = root.querySelector(".discovery-chart");
   const quote = root.querySelector(".discovery-chart-quote");
   const ranges = root.querySelector(".discovery-ranges");
-  host.hidden = quote.hidden = root.querySelector(".discovery-key").hidden = root.querySelector(".discovery-toolbar").hidden = false;
+  root.querySelector(".discovery-chart-plot").hidden = quote.hidden = root.querySelector(".discovery-toolbar").hidden = false;
   const hasCandles = rows.some(row => row.open != null);
   const hasCloseOnly = rows.some(row => row.close != null && row.open == null);
-  root.querySelector(".discovery-chart-mode").textContent = hasCandles ? "일봉" : "종가";
+
   const priceFormat = { type: "custom", minMove: 1, formatter: value => num(value) };
-  const up = chartColor("--up"), down = chartColor("--down");
+  const up = "#ff716d", down = "#6f9fff", grid = "#263547", muted = "#a1b2c6";
   const chart = lwc.createChart(host, {
     autoSize: true,
-    layout: { textColor: chartColor("--text"), background: { color: chartColor("--card") }, attributionLogo: true },
-    grid: { vertLines: { color: chartColor("--line") }, horzLines: { color: chartColor("--line") } },
-    timeScale: { borderColor: chartColor("--line"), rightOffset: 3 },
-    rightPriceScale: { borderColor: chartColor("--line"), scaleMargins: { top: 0.14, bottom: 0.12 } },
+    layout: { textColor: muted, background: { color: "#121e2b" }, attributionLogo: true },
+    grid: { vertLines: { color: grid, visible: false }, horzLines: { color: grid } },
+    timeScale: { borderColor: grid, rightOffset: 3 },
+    rightPriceScale: { borderColor: grid, scaleMargins: { top: 0.14, bottom: 0.12 } },
     handleScroll: { vertTouchDrag: false },
     localization: { locale: "ko-KR" },
   });
@@ -90,7 +204,7 @@ function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
   const seriesOptions = { priceFormat, priceLineVisible: false, lastValueVisible: false };
   // 종가만 확인된 날도 같은 시간축에 표시한다. 확인되지 않은 시·고·저로 봉을 만들지 않는다.
   const closeLine = chart.addSeries(lwc.LineSeries, {
-    ...seriesOptions, color: chartColor("--text"), lineWidth: 1,
+    ...seriesOptions, color: "#d9e6f2", lineWidth: 1,
     lineVisible: !hasCandles, pointMarkersVisible: !hasCandles, crosshairMarkerVisible: false,
   });
   closeLine.setData(rows.map(({ time, close }) => close == null ? { time } : { time, value: close }));
@@ -102,13 +216,14 @@ function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
   }
   if (hasCandles && hasCloseOnly) {
     const verified = chart.addSeries(lwc.LineSeries, {
-      ...seriesOptions, color: chartColor("--sub"), lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 3,
+      ...seriesOptions, color: muted, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 3,
     });
     verified.setData(rows.flatMap(({ time, close, open }) => close != null && open == null ? [{ time, value: close }] : []));
   }
-  for (const [period, color] of [[5, CROSS_COLOR], [20, "#bc6500"]]) {
-    const average = chart.addSeries(lwc.LineSeries, { ...seriesOptions, color, lineWidth: 1 });
-    average.setData(averageSeries(rows, period));
+  const short = averageSeries(rows, 5), long = averageSeries(rows, 20);
+  for (const [data, color] of [[short, CROSS_COLOR], [long, RECOVERY_COLOR]]) {
+    const average = chart.addSeries(lwc.LineSeries, { ...seriesOptions, color, lineWidth: 2 });
+    average.setData(data);
   }
   if (rows.some(row => row.volume != null)) {
     const volume = chart.addSeries(lwc.HistogramSeries, {
@@ -121,41 +236,49 @@ function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
     chart.panes()[1].setHeight(76);
   }
 
-  const closingDays = new Set(rows.filter(row => row.close != null).map(row => row.time));
-  const markers = signalRows.flatMap(row => {
-    const time = isoDay(row.date);
-    if (!closingDays.has(time)) return [];
-    return row.signals.map(signal => {
-      const cross = signal === "cross";
-      return { time, position: "belowBar", shape: cross ? "arrowUp" : "square",
-        color: cross ? CROSS_COLOR : RECOVERY_COLOR };
-    });
+  const rowByTime = new Map(rows.map(row => [row.time, row]));
+  const previousByTime = new Map(rows.slice(1).map((row, i) => [row.time, rows[i].time]));
+  const shortByDate = new Map(short.map(item => [item.time, item.value]));
+  const longByDate = new Map(long.map(item => [item.time, item.value]));
+  const annotations = signals.flatMap(event => {
+    const time = isoDay(event.date);
+    const row = rowByTime.get(time);
+    if (row?.close == null) return [];
+    const isCross = event.type === "cross";
+    const now = longByDate.get(time);
+    const previousTime = previousByTime.get(time);
+    const last = longByDate.get(previousTime);
+    const from = (isCross ? shortByDate.get(previousTime) : rowByTime.get(previousTime)?.close) - last;
+    const to = (isCross ? shortByDate.get(time) : row.close) - now;
+    const crosses = from <= 0 && to > 0;
+    const fraction = crosses ? -from / (to - from) : 1;
+    return [{ event, type: event.type, text: event.title, time,
+      previous: crosses ? previousTime : null, fraction,
+      price: crosses ? last + (now - last) * fraction : now ?? row.close }];
   });
   const chartDates = new Map();
-  for (const date of filingByDate.keys()) {
-    const time = rows.find(row => row.time >= isoDay(date) && row.close != null)?.time;
-    if (!time || isoDay(date) < rows[0].time) continue;
-    const dates = chartDates.get(time) || [];
-    dates.push(date);
-    chartDates.set(time, dates);
+  for (const [date, reports] of filingByDate) {
+    const reportDay = isoDay(date);
+    const row = rows.find(row => row.time >= reportDay && row.close != null);
+    if (!row || reportDay < rows[0].time) continue;
+    const existing = chartDates.get(row.time) || [];
+    chartDates.set(row.time, [...existing, ...reports]);
   }
-  for (const [time, dates] of chartDates) {
-    const count = dates.reduce((n, date) => n + filingByDate.get(date).length, 0);
-    markers.push({ id: `filing-${time}`, time, position: "aboveBar", color: DISCLOSURE_COLOR,
-      shape: "circle", text: count > 1 ? String(count) : "" });
+  for (const [time, reports] of chartDates) {
+    const row = rowByTime.get(time);
+    const event = reports[0];
+    const text = reports.length > 1 ? `공시 ${reports.length}건` : filingLabel(event.kind);
+    annotations.push({ event, type: "filing", text, time, price: row.high ?? row.close });
   }
-  markers.sort((a, b) => a.time.localeCompare(b.time));
-  lwc.createSeriesMarkers(closeLine, markers);
-  chart.subscribeClick(param => {
-    const time = typeof param.hoveredObjectId === "string" && param.hoveredObjectId.startsWith("filing-")
-      ? param.hoveredObjectId.slice(7) : param.time;
-    const dates = chartDates.get(time);
-    if (dates?.length) showDiscoveryFiling(root, dates[0], dates.flatMap(date => filingByDate.get(date)));
+  annotations.sort((a, b) => a.time.localeCompare(b.time) || a.event.date.localeCompare(b.event.date));
+  disposeChartLabels = chartLabels(chart, closeLine, root.querySelector(".discovery-chart-labels"), annotations, event => focusDiscoveryEvent(root, event));
+  chart.subscribeClick(({ time }) => {
+    const event = chartDates.get(time)?.[0];
+    if (event) focusDiscoveryEvent(root, event);
   });
 
-  const rowByTime = new Map(rows.map(row => [row.time, row]));
   const latest = rows.findLast(row => row.close != null);
-  closeLine.createPriceLine({ price: latest.close, color: chartColor("--sub"), lineWidth: 1, lineStyle: lwc.LineStyle.Dotted });
+  closeLine.createPriceLine({ price: latest.close, color: muted, lineWidth: 1, lineStyle: lwc.LineStyle.Dotted });
   let shownQuote;
   const showQuote = row => {
     if (row === shownQuote) return;
@@ -221,18 +344,7 @@ async function renderDiscoveryDetail(code, discovery, root, savedSeries, snapsho
   const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const byDate = new Map();
-  for (const event of events) {
-    if (!byDate.has(event.date)) byDate.set(event.date, []);
-    byDate.get(event.date).push(event);
-  }
-  root.querySelector(".discovery-filings").hidden = !byDate.size;
-  const buttons = root.querySelector(".discovery-pin-list");
-  buttons.innerHTML = [...byDate].map(([day, reports]) => `<button type="button" data-filing-day="${day}" aria-pressed="false">${ymd(day).slice(5)} ${esc(reports[0].kind)}${rows.length && isoDay(day) < rows[0].time ? " · 차트 범위 밖" : ""}${reports.length > 1 ? ` 외 ${reports.length - 1}건` : ""}</button>`).join("");
-  buttons.addEventListener("click", e => {
-    const day = e.target.closest("[data-filing-day]")?.dataset.filingDay;
-    if (day) showDiscoveryFiling(root, day, byDate.get(day));
-  });
+  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals);
 
   if (!rows.some(row => row.close != null)) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
@@ -247,13 +359,12 @@ async function renderDiscoveryDetail(code, discovery, root, savedSeries, snapsho
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);
-    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, discovery.signals, byDate);
+    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, signals, byDate);
   } catch (error) {
     disposeDiscoveryChart();
-    root.querySelector(".discovery-chart").hidden = true;
+    root.querySelector(".discovery-chart-plot").hidden = true;
     root.querySelector(".discovery-chart-quote").hidden = true;
-    root.querySelector(".discovery-key").hidden = true;
     root.querySelector(".discovery-toolbar").hidden = true;
-    status.textContent = "차트를 표시할 수 없습니다. 저장된 공시는 아래에서 열 수 있습니다.";
+    status.textContent = "차트를 표시할 수 없습니다. 저장된 신호와 공시는 아래에 표시됩니다.";
   }
 }
