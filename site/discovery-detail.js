@@ -11,8 +11,13 @@ function discoveryDetailShell() {
   return `<section class="discovery-detail" id="discovery-detail">
     <h3 class="sub">일봉·거래량과 주요 공시</h3>
     <p class="hint discovery-chart-status">일봉과 공시를 불러오는 중입니다.</p>
+    <div class="discovery-ranges" role="group" aria-label="차트 표시 기간" hidden>
+      <button type="button" data-bars="20" aria-pressed="false">20일</button>
+      <button type="button" data-bars="60" aria-pressed="true">60일</button>
+      <button type="button" data-bars="all" aria-pressed="false">전체</button>
+    </div>
     <div class="discovery-key hint" hidden>
-      <span>▲ 5·20일선 골든크로스</span><span>◆ 20일선 상향 돌파</span><span>● 주요 공시</span>
+      <span><i class="discovery-cross-key">▲</i> 골든크로스</span><span><i class="discovery-recovery-key">■</i> 20일선 돌파</span><span><i class="discovery-filing-key">●</i> 공시</span>
       <span>5일선 녹색 · 20일선 주황색</span>
     </div>
     <div class="discovery-chart-quote" hidden></div>
@@ -59,7 +64,8 @@ function chartColor(name) {
 function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
   const host = root.querySelector(".discovery-chart");
   const quote = root.querySelector(".discovery-chart-quote");
-  host.hidden = quote.hidden = root.querySelector(".discovery-key").hidden = false;
+  const ranges = root.querySelector(".discovery-ranges");
+  host.hidden = quote.hidden = root.querySelector(".discovery-key").hidden = ranges.hidden = false;
   const up = chartColor("--up"), down = chartColor("--down");
   const chart = lwc.createChart(host, {
     autoSize: true,
@@ -91,9 +97,11 @@ function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
   const markers = signalRows.flatMap(row => {
     const time = isoDay(row.date);
     if (!closingDays.has(time)) return [];
-    const cross = row.signals.includes("cross");
-    return [{ time, position: "belowBar", shape: cross ? "arrowUp" : "square",
-      color: cross ? CROSS_COLOR : RECOVERY_COLOR, text: cross ? "골든크로스" : "20일선 돌파" }];
+    return row.signals.map(signal => {
+      const cross = signal === "cross";
+      return { time, position: "belowBar", shape: cross ? "arrowUp" : "square",
+        color: cross ? CROSS_COLOR : RECOVERY_COLOR };
+    });
   });
   const chartDates = new Map();
   for (const date of filingByDate.keys()) {
@@ -125,7 +133,17 @@ function mountDiscoveryChart(lwc, root, rows, signalRows, filingByDate) {
     const row = rowByTime.get(time);
     quote.textContent = priceLine(row?.close != null ? row : latest);
   });
-  chart.timeScale().fitContent();
+  const rangeButtons = [...ranges.querySelectorAll("button")];
+  const showRange = button => {
+    rangeButtons.forEach(control => control.setAttribute("aria-pressed", control === button));
+    const count = button.dataset.bars === "all" ? rows.length : Number(button.dataset.bars);
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, rows.length - count), to: rows.length + 1 });
+  };
+  ranges.addEventListener("click", event => {
+    const button = event.target.closest("button[data-bars]");
+    if (button) showRange(button);
+  });
+  showRange(rangeButtons[1]);
 }
 
 const discoveryFilingData = () => {
@@ -135,7 +153,9 @@ const discoveryFilingData = () => {
 };
 
 async function renderDiscoveryDetail(code, discovery, root) {
-  const [bundle, catalog] = await Promise.all([loadShard("charts/candles", code), discoveryFilingData()]);
+  const [bundle, catalog, stockIndex] = await Promise.all([
+    loadShard("charts/candles", code), discoveryFilingData(), loadStocks(),
+  ]);
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
   const values = bundle?.stocks?.[code] || [];
@@ -155,7 +175,7 @@ async function renderDiscoveryDetail(code, discovery, root) {
     byDate.get(event.date).push(event);
   }
   const buttons = root.querySelector(".discovery-pin-list");
-  buttons.innerHTML = [...byDate].map(([day, reports]) => `<button type="button" data-filing-day="${day}" aria-pressed="false">${ymd(day).slice(5)} ${esc(reports[0].kind)}${reports.length > 1 ? ` 외 ${reports.length - 1}건` : ""}</button>`).join("");
+  buttons.innerHTML = [...byDate].map(([day, reports]) => `<button type="button" data-filing-day="${day}" aria-pressed="false">${ymd(day).slice(5)} ${esc(reports[0].kind)}${rows.length && isoDay(day) < rows[0].time ? " · 차트 범위 밖" : ""}${reports.length > 1 ? ` 외 ${reports.length - 1}건` : ""}</button>`).join("");
   buttons.addEventListener("click", e => {
     const day = e.target.closest("[data-filing-day]")?.dataset.filingDay;
     if (day) showDiscoveryFiling(root, day, byDate.get(day));
@@ -165,7 +185,15 @@ async function renderDiscoveryDetail(code, discovery, root) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
     return;
   }
-  const lastDay = rows.at(-1).time.replaceAll("-", "");
+  const last = rows.findLast(row => row.close != null);
+  const lastDay = last.time.replaceAll("-", "");
+  const snapshotClose = stockIndex?.date === lastDay ? stockIndex.stocks?.[code]?.c : null;
+  if (snapshotClose != null && snapshotClose !== last.close) {
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = `같은 날짜의 종가 기록이 다릅니다. 상단 수집 기록 ${num(snapshotClose)}원 · 일봉 ${num(last.close)}원.`;
+    status.after(note);
+  }
   const source = `${ymd(lastDay)}까지 KRX 장 마감 시세 · 공시 핀은 접수일을 기준으로 표시합니다.`;
   status.textContent = source + (events.length ? "" : catalog ? " 저장된 주요 공시가 없습니다." : " 공시 자료를 불러오지 못했습니다.");
   try {
@@ -176,6 +204,7 @@ async function renderDiscoveryDetail(code, discovery, root) {
     root.querySelector(".discovery-chart").hidden = true;
     root.querySelector(".discovery-chart-quote").hidden = true;
     root.querySelector(".discovery-key").hidden = true;
+    root.querySelector(".discovery-ranges").hidden = true;
     status.textContent = "차트를 표시할 수 없습니다. 저장된 공시는 아래에서 열 수 있습니다.";
   }
 }
