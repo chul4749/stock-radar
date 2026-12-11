@@ -173,7 +173,7 @@ function bollingerVerdict(rank, expansion, ratio, bar, previous, band) {
   const midpoint = (band.upper + band.lower) / 2;
   if (bar.close > previous.close && bar.close > midpoint) return {
     title: "상방 확장 · 거래량 동반",
-    detail: "종가가 전일보다 올랐고 20일선 위에서 마감했습니다. 다음 종가가 돌파한 가격대를 유지하는지 볼 자리입니다.",
+    detail: "종가가 전일보다 올랐고 20일선 위에서 마감했습니다. 다음 종가도 20일선 위에 있는지 보세요.",
   };
   if (bar.close < previous.close && bar.close < midpoint) return {
     title: "하방 확장 · 거래량 동반",
