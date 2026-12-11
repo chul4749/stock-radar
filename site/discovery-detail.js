@@ -4,6 +4,8 @@ const DISCOVERY_CHART_PATH = "./vendor/lightweight-charts-5.0.9.mjs";
 const DISCLOSURE_COLOR = "#c4a3ff";
 const CROSS_COLOR = "#4aced0";
 const RECOVERY_COLOR = "#f6bf72";
+const BAND_EXPANSION_MIN = 5;
+const SIGNAL_VOLUME_MIN = 1.5;
 const isoDay = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 let liveDiscoveryChart;
 let disposeChartLabels;
@@ -66,7 +68,7 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, cata
     date: row.date, type, title: signalLabel(type), badge: "발굴 신호",
     summary: type === "cross" ? "5일 이동평균선이 20일 이동평균선 위로 올라섰습니다." : "마감 가격이 20일 이동평균선 위로 올라섰습니다.",
     facts: type === "cross" ? crossFacts.get(row.date)?.facts : undefined,
-    reading: type === "cross" ? crossFacts.get(row.date)?.reading : undefined,
+    reading: type === "cross" ? crossFacts.get(row.date)?.verdict : undefined,
   })));
   signals.push(...waves);
   const waiting = [...signals, ...events.map(event => ({ ...event, type: "filing", badge: filingLabel(event.kind) }))]
@@ -83,7 +85,7 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, cata
       ? "저장된 핵심 수치가 없습니다." : event.summary;
     const facts = event.facts?.length ? `<dl>${event.facts.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>` : "";
     const link = /^\d{14}$/.test(event.receipt || "") ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${event.receipt}" target="_blank" rel="noopener noreferrer">DART 원문 보기</a>` : "";
-    const reading = event.reading ? `<p><strong>이렇게 읽기</strong> · ${esc(event.reading)}</p>` : "";
+    const reading = event.reading ? `<p><strong>${esc(event.reading.title)}</strong> · ${esc(event.reading.detail)}</p>` : "";
     return discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${reading}${link}`);
   });
   root.querySelector(".discovery-timeline").innerHTML = cards.length
@@ -131,6 +133,8 @@ function eventDayComparison(rows, bands, index, savedRatio) {
   const formatWidth = band => `${num(band.width, 1)}%`;
   const movement = day && yesterday
     ? Math.round(day.width * 10) - Math.round(yesterday.width * 10) : null;
+  const expansion = day && yesterday && yesterday.width > 0
+    ? (day.width / yesterday.width - 1) * 100 : null;
   const baseline = rows.slice(Math.max(0, index - 21), Math.max(0, index));
   const volume = rows[index]?.volume;
   const avg = baseline.length === 21 && baseline.every(row => Number.isFinite(row.volume))
@@ -139,22 +143,46 @@ function eventDayComparison(rows, bands, index, savedRatio) {
     : Number.isFinite(volume) && avg > 0 ? Math.round(volume / avg * 100) / 100 : null;
   const width = day ? (yesterday ? `${formatWidth(yesterday)} → ` : "") + formatWidth(day) : "비교 자료 없음";
   const trend = movement > 0 ? " · 확대" : movement < 0 ? " · 축소" : "";
-  return { movement, ratio, facts: [
+  return { expansion, ratio, facts: [
     ["전일 → 당일 밴드 폭", width + trend],
     ["당일 거래량 / 직전 21일 평균", ratio == null ? "비교 자료 없음" : `${num(ratio, 2)}배`],
   ] };
 }
 
-function goldenCrossReading(narrow, movement, ratio) {
-  const check = "다음 종가가 20일선 위에 있는지 보세요.";
-  if (movement == null || ratio == null) return `밴드 폭이나 거래량 비교 자료가 부족합니다. ${check}`;
-  if (movement > 0 && ratio > 1) {
-    const context = narrow ? "좁았던 밴드가 다시 넓어졌고" : "밴드가 넓어졌고";
-    return `${context} 거래량도 평소보다 많았습니다. ${check}`;
-  }
-  if (movement > 0) return `밴드는 넓어졌지만 거래량은 평균을 넘지 않았습니다. ${check}`;
-  if (ratio > 1) return `거래량은 평균보다 많았지만 밴드 폭은 넓어지지 않았습니다. ${check}`;
-  return `밴드 폭 확대와 평균 이상의 거래량은 확인되지 않았습니다. ${check}`;
+function bollingerVerdict(rank, expansion, ratio, bar, previous, band) {
+  if (expansion != null && expansion < BAND_EXPANSION_MIN) return {
+    title: "골든크로스만 확인 · 확장 기준 미달",
+    detail: `이동평균선은 교차했습니다. 밴드 폭은 전일 대비 ${BAND_EXPANSION_MIN}% 확대 기준에 못 미쳤습니다.`,
+  };
+  if (rank != null && rank > 0.2) return {
+    title: "수축 구간 아님",
+    detail: "직전 5일 중 가장 좁았던 폭도 종목의 최근 60거래일 하위 20%에 들지 않았습니다.",
+  };
+  if (rank == null || expansion == null) return {
+    title: "밴드 수축·확장 판단 보류",
+    detail: "종목의 평소 밴드 폭이나 전일 대비 변화를 비교할 기록이 부족합니다.",
+  };
+  if (ratio == null) return {
+    title: "수축 후 확장 · 거래량 미확인",
+    detail: "좁았던 밴드는 넓어졌습니다. 거래량을 비교할 자료가 없어 돌파에 거래가 붙었는지는 판단할 수 없습니다.",
+  };
+  if (ratio < SIGNAL_VOLUME_MIN) return {
+    title: "수축 후 확장 · 거래량 기준 미달",
+    detail: `변동성이 커졌습니다. 당일 거래량은 직전 21거래일 평균의 ${SIGNAL_VOLUME_MIN}배에 못 미쳤습니다.`,
+  };
+  const midpoint = (band.upper + band.lower) / 2;
+  if (bar.close > previous.close && bar.close > midpoint) return {
+    title: "상방 확장 · 거래량 동반",
+    detail: "종가가 전일보다 올랐고 20일선 위에서 마감했습니다. 다음 종가가 돌파한 가격대를 유지하는지 볼 자리입니다.",
+  };
+  if (bar.close < previous.close && bar.close < midpoint) return {
+    title: "하방 확장 · 거래량 동반",
+    detail: "종가가 전일보다 내렸고 20일선 아래에서 마감했습니다. 골든크로스 당일에도 가격은 아래 방향으로 움직였습니다.",
+  };
+  return {
+    title: "수축 후 확장 · 방향 엇갈림",
+    detail: "거래량은 늘었지만 전일 대비 종가 방향과 20일선 위·아래 위치가 같은 방향을 가리키지 않습니다.",
+  };
 }
 
 function goldenCrossFacts(rows, bands, signalRows) {
@@ -174,7 +202,7 @@ function goldenCrossFacts(rows, bands, signalRows) {
     const lowest = narrowest ? `${num(narrowest.width, 1)}%` : "비교 자료 없음";
     facts.set(signal.date, {
       facts: [["직전 5일 최저 폭", lowest + (narrow ? " · 최근 60일 중 좁은 편" : "")], ...compare.facts],
-      reading: goldenCrossReading(narrow, compare.movement, compare.ratio),
+      verdict: bollingerVerdict(rank, compare.expansion, compare.ratio, rows[index], rows[index - 1], bands[index]),
     });
   }
   return facts;
@@ -184,15 +212,18 @@ function fillGoldenCrossSummary(root, facts) {
   const latest = [...facts.keys()].sort().at(-1);
   if (!latest) return;
   const panel = root.querySelector(".discovery-cross-context");
-  const { facts: metrics, reading } = facts.get(latest);
-  panel.innerHTML = `<h4>골든크로스 당일 비교 <time datetime="${isoDay(latest)}">${ymd(latest)}</time></h4>
+  const { facts: metrics, verdict } = facts.get(latest);
+  panel.innerHTML = `<h4>골든크로스 당일 · 볼린저밴드 <time datetime="${isoDay(latest)}">${ymd(latest)}</time></h4>
+    <strong class="discovery-cross-verdict">${esc(verdict.title)}</strong>
+    <p>${esc(verdict.detail)}</p>
     <dl>${metrics.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
-    <p><strong>이렇게 읽기</strong> · ${esc(reading)}</p>`;
+    <small>수축은 최근 60거래일 하위 20% · 확장은 전일 대비 밴드 폭 ${BAND_EXPANSION_MIN}% 이상 · 거래량 동반은 평균 ${SIGNAL_VOLUME_MIN}배 이상</small>`;
   panel.hidden = false;
 }
 
 function thirdWaveCandidates(rows, bands) {
   const confirmationDays = 2;
+  const trendByDay = new Map(averageSeries(rows, 120).map(({ time, value }) => [time, value]));
   const waves = [], pivots = [];
   let segmentStart = 0;
   for (let index = 0; index < rows.length; index++) {
@@ -222,44 +253,41 @@ function thirdWaveCandidates(rows, bands) {
     const [start, peak, pullback] = pivots.slice(-3);
     if (!pullback || pullback.type !== "low" || bar.close <= peak.price) continue;
     const rise = peak.price - start.price;
-    if (rise / start.price < 0.05 || pullback.price <= start.price) continue;
+    if (rise / start.price < 0.10 || peak.index - start.index < 5 || pullback.index - peak.index < 3) continue;
     const retracement = (peak.price - pullback.price) / rise;
-    if (retracement < 0.25) continue;
-    // 첫 종가 돌파만 기록하고, 과거 봉에 확인 시점을 소급하지 않는다.
-    if (rows.slice(pullback.index + 1, index).some(row => row.close > peak.price)
-        || rows.slice(pullback.index + 1, index + 1).some(row => row.low < pullback.price)) continue;
+    if (retracement < 0.25 || retracement > 0.65 || pullback.price <= start.price) continue;
+    if (index - segmentStart < 60) continue;
+    const majorHigh = Math.max(...rows.slice(index - 60, index).map(row => row.high));
+    const trend = trendByDay.get(bar.time);
+    const earlierTrend = trendByDay.get(rows[index - 10].time);
+    if (!(bar.close > majorHigh && bar.close > trend && trend > earlierTrend)) continue;
+    const compare = eventDayComparison(rows, bands, index);
+    if (compare.ratio == null || compare.ratio < SIGNAL_VOLUME_MIN) continue;
+    // 이 눌림 저점이 깨졌거나 같은 파동을 이미 표시했다면 다시 찍지 않는다.
+    if (rows.slice(pullback.index + 1, index + 1).some(row => row.low < pullback.price)
+        || waves.at(-1)?.pullbackIndex === pullback.index) continue;
 
     const pivotText = point => {
       const day = rows[point.index].time.slice(5).replace("-", ".");
       return `${day} · ${num(point.price)}원`;
     };
     waves.push({
-      date: bar.time.replaceAll("-", ""), type: "wave", badge: "일봉 패턴",
-      title: "3파 후보 · 전고점 돌파",
-      summary: "첫 상승의 시작점 위에서 눌림이 멈췄고, 종가가 첫 상승 고점을 처음 넘어섰습니다.",
+      date: bar.time.replaceAll("-", ""), type: "wave", badge: "장기 추세 확인",
+      title: "3파 후보 · 60일 고점 돌파",
+      pullbackIndex: pullback.index,
+      summary: "120일선이 오르는 가운데, 상승 후 눌림을 거친 종가가 직전 60거래일 최고가를 넘었습니다.",
       facts: [
         ["첫 상승 시작점", pivotText(start)],
         ["첫 상승 고점", pivotText(peak)],
         ["눌림 저점", `${pivotText(pullback)} · 상승폭의 ${num(retracement * 100, 1)}% 되돌림`],
-        ["돌파 종가", `${num(bar.close)}원`],
-        ...eventDayComparison(rows, bands, index).facts,
+        ["60일 고점 → 돌파 종가", `${num(majorHigh)}원 → ${num(bar.close)}원`],
+        ["120일선", `${num(earlierTrend)}원 → ${num(trend)}원 · 10거래일 전 대비`],
+        ...compare.facts,
       ],
-      reading: "첫 상승폭 5% 이상, 되돌림 25% 이상인 패턴을 표시합니다. 이후 종가가 돌파한 고점 위에 있는지 보세요.",
+      reading: { title: "돌파 유지 확인", detail: "5거래일에 걸친 10% 이상 상승, 3거래일 이상 눌림과 25~65% 되돌림, 평균 1.5배 이상 거래량을 확인했습니다. 이후 종가가 돌파한 60일 고점 위에 있는지 보세요." },
     });
   }
   return waves;
-}
-
-function trackedWaveEvent(rows, track, date) {
-  if (!/^\d{8}$/.test(track?.since || "") || track.since > date) return [];
-  const row = rows.find(row => row.time === isoDay(track.since));
-  if (row?.close == null) return [];
-  return [{
-    date: track.since, type: "tracked-wave", badge: "주식레이더 추적",
-    title: "3파 감지",
-    summary: "수급·재무에 표시된 3파 흐름이 처음 감지된 날짜입니다. 차트의 ‘3파 후보’는 눌림 뒤 전고점을 돌파한 날짜에 따로 표시됩니다.",
-    facts: [["감지일 종가", `${num(row.close)}원`]],
-  }];
 }
 
 function fillBandPanel(panel, band, recent) {
@@ -507,9 +535,7 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
     const time = isoDay(event.date);
     const row = rowByTime.get(time);
     if (row?.close == null) return [];
-    if (event.type === "wave" || event.type === "tracked-wave") {
-      return [{ event, type: event.type, text: event.type === "wave" ? "3파 후보" : event.title, time, price: row.close }];
-    }
+    if (event.type === "wave") return [{ event, type: event.type, text: "3파 후보", time, price: row.close }];
     const isCross = event.type === "cross";
     const now = longByDate.get(time);
     const previousTime = previousByTime.get(time);
@@ -636,8 +662,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   fillGoldenCrossSummary(root, crossFacts);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const activeWave = state.data?.base_date === date ? state.data.replay?.wave3?.now?.[code] : null;
-  const waves = [...thirdWaveCandidates(rows, bands), ...trackedWaveEvent(rows, activeWave, date)];
+  const waves = thirdWaveCandidates(rows, bands);
   const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts, waves, Boolean(catalog));
 
   if (!rows.some(row => row.close != null)) {
