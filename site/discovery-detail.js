@@ -363,7 +363,7 @@ function fillWaveExitPanel(root, plan) {
   const until = ymd(last.time.replaceAll("-", ""));
   const state = {
     open: "보호선 추적 중",
-    breached: `${until} 종가가 보호선을 이탈했습니다. 정리 비교는 다음 시가 기준입니다.`,
+    breached: `${until} 종가가 보호선을 이탈했습니다. 모의 정리 기준은 다음 시가입니다.`,
     expired: `${until} 종가로 ${settings.horizon}거래일 관찰을 마쳤습니다.`,
     unverified: "종가 공백 또는 큰 가격 단절 이후는 확인할 수 없습니다.",
   }[status];
@@ -371,13 +371,22 @@ function fillWaveExitPanel(root, plan) {
       <h4>3파 보유자 익절 참고 <time datetime="${isoDay(date)}">${ymd(date)} 감지</time></h4>
       <button type="button" data-wave-lines aria-pressed="false" hidden>차트에 가격선 표시</button>
     </div>
-    <p><strong>감지 다음 시가에 ${trim}% 정리</strong> · 잔량은 감지 후 최고 종가에서 ${pct}% 아래를 보호선으로 봅니다.</p>
+    <p><strong>분할 정리 참고</strong> · 감지 다음 시가에 ${trim}% 정리</p>
     <dl class="discovery-wave-exit-values">
-      <div><dt>잔량 보호선</dt><dd>${num(last.trail)}원</dd><small>최고 종가 ${num(peak)}원 기준</small></div>
-      ${extensions.map(level => `<div><dt>${level.multiple}배 확장 참고가</dt><dd>${num(level.price)}원</dd><small>${
-        level.reachedOn ? `${ymd(level.reachedOn.replaceAll("-", "")).slice(5)} 종가 도달` : "관찰 중 종가 도달 기록 없음"
-      }</small></div>`).join("")}
-    </dl><small class="discovery-wave-exit-status" data-status="${status}">${esc(state)}</small>`;
+      <div>
+        <dt>잔량 보호선</dt><dd>${num(last.trail)}원</dd>
+        <dd class="discovery-wave-level-use">종가가 밑돌면 잔량 정리 검토</dd>
+        <dd class="discovery-wave-level-detail">감지 후 최고 종가 ${num(peak)}원에서 ${pct}% 아래</dd>
+      </div>
+      ${extensions.map((level, index) => `<div>
+        <dt>${level.multiple}배 확장 참고가</dt><dd>${num(level.price)}원</dd>
+        <dd class="discovery-wave-level-use">${index === 0 ? "도달하면 일부 익절 검토" : "추가 상승으로 도달하면 잔량 익절 검토"}</dd>
+        <dd class="discovery-wave-level-detail">${level.reachedOn
+          ? `${ymd(level.reachedOn.replaceAll("-", "")).slice(5)} 종가 도달` : "관찰 기간 중 종가 미도달"}</dd>
+      </div>`).join("")}
+    </dl>
+    <small class="discovery-wave-exit-formula">확장 참고가 = 2파 눌림 저점 + 1파 상승폭 × 해당 배수</small>
+    <small class="discovery-wave-exit-status" data-status="${status}">${esc(state)}</small>`;
   panel.hidden = false;
 }
 

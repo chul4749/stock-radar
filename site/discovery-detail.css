@@ -118,11 +118,17 @@ dialog#detail:has(.discovery-detail) { width: min(790px, calc(100vw - 20px)); }
 .discovery-wave-exit button[aria-pressed="true"] { background: #3b5172; }
 .discovery-wave-exit p { margin: 6px 0 8px; color: #dbe5f3; }
 .discovery-wave-exit-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
-.discovery-wave-exit-values dt { color: #59d8b7; font-size: 11px; }
+.discovery-wave-exit-values > div { padding: 6px 8px; border-radius: 6px; background: #142231; }
+.discovery-wave-exit-values dt { display: flex; align-items: center; gap: 5px; color: #59d8b7; font-size: 11px; }
+.discovery-wave-exit-values dt::before { content: ""; flex: 0 0 10px; border-top: 2px solid currentColor; }
 .discovery-wave-exit-values div:nth-child(2) dt { color: #f6bf72; }
 .discovery-wave-exit-values div:nth-child(3) dt { color: #c4a3ff; }
+.discovery-wave-exit-values div:not(:first-child) dt::before { border-top-style: dashed; }
 .discovery-wave-exit-values dd { margin: 1px 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.discovery-wave-exit-values .discovery-wave-level-use { margin-top: 4px; color: #dbe5f3; font-size: 11px; }
+.discovery-wave-exit-values .discovery-wave-level-detail { color: #b8c8db; font-size: 10px; font-weight: 400; }
 .discovery-wave-exit small { color: #b8c8db; font-size: 10px; }
+.discovery-wave-exit-formula { display: block; margin-top: 6px; }
 .discovery-wave-exit-status { display: block; margin-top: 7px; border-top: 1px solid #3d5170; padding-top: 6px; }
 .discovery-wave-exit-status[data-status="breached"] { color: #ffd0c9; }
 @media (max-width: 380px) {
