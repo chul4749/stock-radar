@@ -56,12 +56,14 @@ function discoveryEventCard(event, id, body) {
     <h4>${esc(event.title)}</h4>${body}</article>`;
 }
 
-function fillDiscoveryTimeline(root, events, signalRows, crossFacts) {
+function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves) {
   const signals = signalRows.flatMap(row => row.signals.map(type => ({
     date: row.date, type, title: signalLabel(type), badge: "발굴 신호",
     summary: type === "cross" ? "5일 이동평균선이 20일 이동평균선 위로 올라섰습니다." : "마감 가격이 20일 이동평균선 위로 올라섰습니다.",
-    facts: type === "cross" ? crossFacts.get(row.date) : undefined,
+    facts: type === "cross" ? crossFacts.get(row.date)?.facts : undefined,
+    reading: type === "cross" ? crossFacts.get(row.date)?.reading : undefined,
   })));
+  signals.push(...waves);
   const waiting = [...signals, ...events.map(event => ({ ...event, type: "filing", badge: filingLabel(event.kind) }))]
     .sort((a, b) => b.date.localeCompare(a.date) || Number(a.type === "filing") - Number(b.type === "filing"));
   const byDate = new Map();
@@ -76,7 +78,8 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts) {
       ? "저장된 핵심 수치가 없습니다." : event.summary;
     const facts = event.facts?.length ? `<dl>${event.facts.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>` : "";
     const link = /^\d{14}$/.test(event.receipt || "") ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${event.receipt}" target="_blank" rel="noopener noreferrer">DART 원문 보기</a>` : "";
-    return discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${link}`);
+    const reading = event.reading ? `<p><strong>이렇게 읽기</strong> · ${esc(event.reading)}</p>` : "";
+    return discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${reading}${link}`);
   });
   root.querySelector(".discovery-timeline").innerHTML = cards.length
     ? `<h3>발굴 신호와 주요 공시</h3><div class="discovery-event-list">${cards.join("")}</div>`
@@ -117,35 +120,57 @@ function bandWidthRank(band, recent) {
   return recent.reduce((count, item) => count + (item.width < band.width ? 1 : item.width === band.width ? 0.5 : 0), 0) / 60;
 }
 
+function eventDayComparison(rows, bands, index, savedRatio) {
+  const day = bands[index];
+  const yesterday = bands[index - 1];
+  const formatWidth = band => `${num(band.width, 1)}%`;
+  const movement = day && yesterday
+    ? Math.round(day.width * 10) - Math.round(yesterday.width * 10) : null;
+  const baseline = rows.slice(Math.max(0, index - 21), Math.max(0, index));
+  const volume = rows[index]?.volume;
+  const avg = baseline.length === 21 && baseline.every(row => Number.isFinite(row.volume))
+    ? baseline.reduce((sum, row) => sum + row.volume, 0) / 21 : 0;
+  const ratio = Number.isFinite(savedRatio) ? savedRatio
+    : Number.isFinite(volume) && avg > 0 ? Math.round(volume / avg * 100) / 100 : null;
+  const width = day ? (yesterday ? `${formatWidth(yesterday)} → ` : "") + formatWidth(day) : "비교 자료 없음";
+  const trend = movement > 0 ? " · 확대" : movement < 0 ? " · 축소" : "";
+  return { movement, ratio, facts: [
+    ["전일 → 당일 밴드 폭", width + trend],
+    ["당일 거래량 / 직전 21일 평균", ratio == null ? "비교 자료 없음" : `${num(ratio, 2)}배`],
+  ] };
+}
+
+function goldenCrossReading(narrow, movement, ratio) {
+  const check = "다음 종가가 20일선 위에 있는지 보세요.";
+  if (movement == null || ratio == null) return `밴드 폭이나 거래량 비교 자료가 부족합니다. ${check}`;
+  if (movement > 0 && ratio > 1) {
+    const context = narrow ? "좁았던 밴드가 다시 넓어졌고" : "밴드가 넓어졌고";
+    return `${context} 거래량도 평소보다 많았습니다. ${check}`;
+  }
+  if (movement > 0) return `밴드는 넓어졌지만 거래량은 평균을 넘지 않았습니다. ${check}`;
+  if (ratio > 1) return `거래량은 평균보다 많았지만 밴드 폭은 넓어지지 않았습니다. ${check}`;
+  return `밴드 폭 확대와 평균 이상의 거래량은 확인되지 않았습니다. ${check}`;
+}
+
 function goldenCrossFacts(rows, bands, signalRows) {
   const indexByDay = new Map(rows.map(({ time }, index) => [time.replaceAll("-", ""), index]));
   const facts = new Map();
-  const formatWidth = band => band ? `${num(band.width, 1)}%` : "비교 자료 없음";
   for (const signal of signalRows) {
     if (!signal.signals.includes("cross")) continue;
     const index = indexByDay.get(signal.date) ?? -1;
-    const day = bands[index];
-    const yesterday = bands[index - 1];
     const past = bands.slice(Math.max(0, index - 5), Math.max(0, index));
     const narrowest = past.length === 5 && past.every(Boolean)
       ? past.reduce((lowest, band) => band.width < lowest.width ? band : lowest)
       : null;
     const narrowIndex = narrowest ? indexByDay.get(narrowest.time.replaceAll("-", "")) : -1;
     const rank = narrowest ? bandWidthRank(narrowest, bands.slice(Math.max(0, narrowIndex - 59), narrowIndex + 1)) : null;
-    const movement = day && yesterday
-      ? Math.round(day.width * 10) - Math.round(yesterday.width * 10) : 0;
-    const baseline = rows.slice(Math.max(0, index - 21), Math.max(0, index));
-    const volume = rows[index]?.volume;
-    const avg = baseline.length === 21 && baseline.every(row => Number.isFinite(row.volume))
-      ? baseline.reduce((sum, row) => sum + row.volume, 0) / 21 : 0;
-    const ratio = Number.isFinite(signal.volume_ratio) ? signal.volume_ratio
-      : Number.isFinite(volume) && avg > 0 ? volume / avg : null;
-    facts.set(signal.date, [
-      ["직전 5일 최저 폭", formatWidth(narrowest) + (rank != null && rank <= 0.2 ? " · 최근 60일 중 좁은 편" : "")],
-      ["전일 → 당일 밴드 폭", (day && yesterday ? `${formatWidth(yesterday)} → ` : "") + formatWidth(day)
-        + (movement ? movement > 0 ? " · 확대" : " · 축소" : "")],
-      ["당일 거래량 / 직전 21일 평균", ratio == null ? "비교 자료 없음" : `${num(ratio, 2)}배`],
-    ]);
+    const narrow = rank != null && rank <= 0.2;
+    const compare = eventDayComparison(rows, bands, index, signal.volume_ratio);
+    const lowest = narrowest ? `${num(narrowest.width, 1)}%` : "비교 자료 없음";
+    facts.set(signal.date, {
+      facts: [["직전 5일 최저 폭", lowest + (narrow ? " · 최근 60일 중 좁은 편" : "")], ...compare.facts],
+      reading: goldenCrossReading(narrow, compare.movement, compare.ratio),
+    });
   }
   return facts;
 }
@@ -154,9 +179,70 @@ function fillGoldenCrossSummary(root, facts) {
   const latest = [...facts.keys()].sort().at(-1);
   if (!latest) return;
   const panel = root.querySelector(".discovery-cross-context");
+  const { facts: metrics, reading } = facts.get(latest);
   panel.innerHTML = `<h4>골든크로스 당일 비교 <time datetime="${isoDay(latest)}">${ymd(latest)}</time></h4>
-    <dl>${facts.get(latest).map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
+    <dl>${metrics.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+    <p><strong>이렇게 읽기</strong> · ${esc(reading)}</p>`;
   panel.hidden = false;
+}
+
+function thirdWaveCandidates(rows, bands) {
+  const confirmationDays = 2;
+  const waves = [], pivots = [];
+  let segmentStart = 0;
+  for (let index = 0; index < rows.length; index++) {
+    const bar = rows[index];
+    if (![bar.high, bar.low, bar.close].every(value => Number.isFinite(value) && value > 0)) {
+      pivots.length = 0;
+      segmentStart = index + 1;
+      continue;
+    }
+    if (index - 2 * confirmationDays < segmentStart) continue;
+    const center = index - confirmationDays;
+    const before = rows.slice(center - confirmationDays, center);
+    const after = rows.slice(center + 1, index + 1);
+    const pivot = rows[center];
+    const isHigh = before.every(row => row.high <= pivot.high) && after.every(row => row.high < pivot.high);
+    const isLow = before.every(row => row.low >= pivot.low) && after.every(row => row.low > pivot.low);
+    if (isHigh !== isLow) {
+      const type = isHigh ? "high" : "low";
+      const price = pivot[type];
+      const last = pivots.at(-1);
+      if (last?.type !== type) pivots.push({ index: center, type, price });
+      else if (isHigh ? price >= last.price : price <= last.price) {
+        pivots[pivots.length - 1] = { index: center, type, price };
+      }
+    }
+
+    const [start, peak, pullback] = pivots.slice(-3);
+    if (!pullback || pullback.type !== "low" || bar.close <= peak.price) continue;
+    const rise = peak.price - start.price;
+    if (rise / start.price < 0.05 || pullback.price <= start.price) continue;
+    const retracement = (peak.price - pullback.price) / rise;
+    if (retracement < 0.25) continue;
+    // 첫 종가 돌파만 기록하고, 과거 봉에 확인 시점을 소급하지 않는다.
+    if (rows.slice(pullback.index + 1, index).some(row => row.close > peak.price)
+        || rows.slice(pullback.index + 1, index + 1).some(row => row.low < pullback.price)) continue;
+
+    const pivotText = point => {
+      const day = rows[point.index].time.slice(5).replace("-", ".");
+      return `${day} · ${num(point.price)}원`;
+    };
+    waves.push({
+      date: bar.time.replaceAll("-", ""), type: "wave", badge: "일봉 패턴",
+      title: "3파 후보 · 전고점 돌파",
+      summary: "첫 상승의 시작점 위에서 눌림이 멈췄고, 종가가 첫 상승 고점을 처음 넘어섰습니다.",
+      facts: [
+        ["첫 상승 시작점", pivotText(start)],
+        ["첫 상승 고점", pivotText(peak)],
+        ["눌림 저점", `${pivotText(pullback)} · 상승폭의 ${num(retracement * 100, 1)}% 되돌림`],
+        ["돌파 종가", `${num(bar.close)}원`],
+        ...eventDayComparison(rows, bands, index).facts,
+      ],
+      reading: "첫 상승폭 5% 이상, 되돌림 25% 이상인 패턴을 표시합니다. 이후 종가가 돌파한 고점 위에 있는지 보세요.",
+    });
+  }
+  return waves;
 }
 
 function fillBandPanel(panel, band, recent) {
@@ -398,6 +484,7 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
     const time = isoDay(event.date);
     const row = rowByTime.get(time);
     if (row?.close == null) return [];
+    if (event.type === "wave") return [{ event, type: event.type, text: "3파 후보", time, price: row.close }];
     const isCross = event.type === "cross";
     const now = longByDate.get(time);
     const previousTime = previousByTime.get(time);
@@ -503,7 +590,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   fillGoldenCrossSummary(root, crossFacts);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts);
+  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts, thirdWaveCandidates(rows, bands));
 
   if (!rows.some(row => row.close != null)) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
@@ -514,7 +601,8 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   const header = $("#detail-body [data-discovery-price]");
   if (header) header.textContent = num(last.close);
   const incomplete = rows.some(row => row.closeOnly);
-  status.textContent = `${ymd(lastDay)} 마감${incomplete ? " · 일봉을 확인할 수 없는 날짜는 종가만 표시" : ""}` +
+  const candleCount = rows.filter(row => row.open != null).length;
+  status.textContent = `${ymd(lastDay)} 마감${candleCount ? ` · 일봉 ${candleCount}거래일` : ""}${incomplete ? " · 일부 날짜는 종가만 표시" : ""}` +
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);

@@ -15,7 +15,7 @@ import pandas as pd
 from . import sources
 
 PRICE_FIELDS = ["시가", "고가", "저가", "종가", "거래량"]
-LOOKBACK = 82
+LOOKBACK = 180
 DART_TYPES = (
     ("자사주 소각", ("주식소각", "자기주식소각")),
     ("자사주", ("자기주식취득", "자기주식처분")),
@@ -158,33 +158,50 @@ def disclosure_catalog(base, oldest, old, reports, signals, listing):
     return sorted(events.values(), key=lambda x: x["receipt"], reverse=True)
 
 
-def write_bundle(root, base, daily, listing, reports, signals=()):
+def write_bundle(root, base, daily, listing, reports, signals=(), *, history_days=()):
     folder = Path(root) / "charts" / "candles"
     folder.mkdir(parents=True, exist_ok=True)
     catalog_path = folder / "disclosures.json"
     old = json.loads(catalog_path.read_text()) if catalog_path.exists() else {}
     if old.get("date", "") > base:
         return
-    days = sorted(d for d in daily if d <= base)[-LOOKBACK:]
+    def cached_block(index):
+        path = folder / f"{index}.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    cached_days = set(cached_block(0).get("days", []))
+    missing = [day for day in history_days if day not in daily and day not in cached_days]
+    if missing:
+        daily = {**sources.daily_ohlcv(missing), **daily}
+    keep_cached = cached_days.intersection(history_days)
+    days = sorted(day for day in set(daily) | keep_cached if day <= base)[-LOOKBACK:]
     if not days or days[-1] != base:
         raise ValueError("기준일 KRX 일봉 없음")
 
-    frames = [daily[day][PRICE_FIELDS].reindex(listing).to_numpy() for day in days]
-    blocks = [{} for _ in range(16)]
+    frames = {day: daily[day][PRICE_FIELDS].reindex(listing).to_numpy() for day in days if day in daily}
+    codes_by_block = [[] for _ in range(16)]
     for index, code in enumerate(listing):
-        series = []
-        for frame in frames:
-            o, h, low, close, volume = frame[index]
-            if pd.notna(o) and pd.notna(h) and pd.notna(low) and pd.notna(close) and min(o, h, low, close) > 0:
-                series.append([int(o), int(h), int(low), int(close), int(volume) if pd.notna(volume) and volume >= 0 else None])
-            else:
-                series.append(None)
-        if any(series):
-            blocks[sum(map(ord, code)) % 16][code] = series
+        codes_by_block[sum(map(ord, code)) % 16].append((index, code))
     catalog = disclosure_catalog(base, days[0], old.get("events", []), reports, signals, listing)
-    for idx, stocks in enumerate(blocks):
+    for idx, codes in enumerate(codes_by_block):
+        cached = cached_block(idx) if keep_cached else {}
+        stocks = {}
+        for index, code in codes:
+            archive = dict(zip(cached.get("days", []), cached.get("stocks", {}).get(code, [])))
+            series = []
+            for day in days:
+                if day not in frames:
+                    series.append(archive.get(day))
+                    continue
+                o, h, low, close, volume = frames[day][index]
+                if pd.notna(o) and pd.notna(h) and pd.notna(low) and pd.notna(close) and min(o, h, low, close) > 0:
+                    series.append([int(o), int(h), int(low), int(close), int(volume) if pd.notna(volume) and volume >= 0 else None])
+                else:
+                    series.append(None)
+            if any(series):
+                stocks[code] = series
         save_json(folder / f"{idx}.json", {"date": base, "days": days, "stocks": stocks})
-    save_json(catalog_path, {"date": base, "events": catalog})
+    save_json(catalog_path, {"date": base, "lookback": LOOKBACK if history_days else len(days), "events": catalog})
     print(f"발굴 차트: {base} KRX {len(days)}거래일 · 주요 공시 {len(catalog)}건", flush=True)
 
 
@@ -198,11 +215,11 @@ def bootstrap(root):
     from .logic import is_common_stock
 
     root = Path(root)
-    if (root / "charts" / "candles" / "disclosures.json").exists():
+    catalog = root / "charts" / "candles" / "disclosures.json"
+    if catalog.exists() and json.loads(catalog.read_text()).get("lookback", 0) >= LOOKBACK:
         return
     base = json.loads((root / "index.json").read_text())["latest"]
     days = sources.business_days(base, LOOKBACK)
-    daily = sources.daily_ohlcv(days)
     listing = {c: row for c, row in sources.listing(base).items()
                if row["market"] in ("KOSPI", "KOSDAQ") and is_common_stock(c, row["name"], row["section"])}
     reports = []
@@ -214,7 +231,7 @@ def bootstrap(root):
         except Exception as err:
             print(f"발굴 공시 초기 수집 중단: {type(err).__name__}", flush=True)
     signals = json.loads((root / "dart_signals.json").read_text()).get("events", [])
-    write_bundle(root, base, daily, listing, reports, signals)
+    write_bundle(root, base, {}, listing, reports, signals, history_days=days)
 
 
 if __name__ == "__main__":

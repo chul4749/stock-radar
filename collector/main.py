@@ -523,7 +523,8 @@ def main(argv):
     safe("종목 발굴", lambda: write_discovery(base, daily, days, closes, values, breaks, idx["stocks"]), errors)
     safe("발굴 상세 차트", lambda: discovery_chart.write_bundle(
         DATA, base, daily, {c: universe_all[c] for c in idx["stocks"]},
-        [item for items in dart_days.values() for item in items], (dart_sig or {}).get("events", [])), errors)
+        [item for items in dart_days.values() for item in items], (dart_sig or {}).get("events", []),
+        history_days=sources.business_days(base, discovery_chart.LOOKBACK)), errors)
     out = {
         "version": 1,
         "record": record,

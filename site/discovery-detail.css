@@ -45,6 +45,7 @@ dialog#detail:has(.discovery-detail) { width: min(790px, calc(100vw - 20px)); }
 .discovery-tone-cross { --event-color: #4aced0; --event-text: #086462; --event-fill: #0a303c; }
 .discovery-tone-recovery { --event-color: #f6bf72; --event-text: #8e5006; --event-fill: #382b1c; }
 .discovery-tone-filing { --event-color: #c4a3ff; --event-text: #6537a4; --event-fill: #292543; }
+.discovery-tone-wave { --event-color: #94c5ff; --event-text: #234d88; --event-fill: #1b3251; }
 .discovery-callout {
   display: inline-flex;
   align-items: baseline;
@@ -106,6 +107,8 @@ dialog#detail:has(.discovery-detail) { width: min(790px, calc(100vw - 20px)); }
 .discovery-cross-context dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 10px; margin: 0; }
 .discovery-cross-context dt { font-size: 11px; color: #b7c8d8; }
 .discovery-cross-context dd { margin: 1px 0 0; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.discovery-cross-context p { border-top: 1px solid #38616b; margin: 8px 0 0; padding-top: 7px; color: #e2edf5; font-size: 12px; }
+.discovery-cross-context p strong { color: #9eebe8; }
 @media (max-width: 520px) {
   .discovery-cross-context dl { grid-template-columns: 1fr; }
   .discovery-cross-context dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 10px; }

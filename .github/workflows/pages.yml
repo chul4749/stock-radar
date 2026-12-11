@@ -35,7 +35,7 @@ jobs:
       - name: 발굴 일봉 초기 수집 여부
         id: candles
         run: |
-          if [ ! -f site/data/charts/candles/disclosures.json ]; then
+          if ! jq -e '.lookback >= 180' site/data/charts/candles/disclosures.json >/dev/null 2>&1; then
             echo "bootstrap=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v5
