@@ -93,6 +93,25 @@ dialog#detail:has(.discovery-detail) { width: min(790px, calc(100vw - 20px)); }
 .discovery-chart-quote dd { margin: 0; color: #e6eef7; font-weight: 700; }
 .discovery-chart-status { margin: 0; padding: 5px 10px 8px; font-size: 11px; color: #aebdd0; }
 
+.discovery-cross-context {
+  margin: 2px 10px 8px;
+  padding: 9px 11px;
+  border: 1px solid #38616b;
+  border-inline-start: 3px solid #4aced0;
+  border-radius: 10px;
+  background: #142d38;
+}
+.discovery-cross-context h4 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin: 0 0 6px; font-size: 13px; color: #9eebe8; }
+.discovery-cross-context time { color: #b7c8d8; font-size: 11px; }
+.discovery-cross-context dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 10px; margin: 0; }
+.discovery-cross-context dt { font-size: 11px; color: #b7c8d8; }
+.discovery-cross-context dd { margin: 1px 0 0; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .discovery-cross-context dl { grid-template-columns: 1fr; }
+  .discovery-cross-context dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
+  .discovery-cross-context dd { text-align: end; }
+}
+
 .discovery-timeline { margin-top: 15px; }
 .discovery-timeline h3, .discovery-stock-metrics h3 { margin: 0 0 8px; font-size: 15px; }
 .discovery-event-list { display: grid; gap: 6px; }

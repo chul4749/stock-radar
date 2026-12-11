@@ -25,6 +25,7 @@ function discoveryDetailShell() {
         <div class="discovery-chart" aria-label="가격 및 거래량 차트"></div>
         <div class="discovery-chart-labels"></div>
       </div>
+      <section class="discovery-cross-context" aria-label="최근 골든크로스 당일 비교" hidden></section>
       <section class="discovery-band-panel" aria-label="볼린저밴드 위치와 폭" hidden></section>
       <div class="discovery-chart-quote" hidden></div>
       <p class="discovery-chart-status">차트를 불러오는 중입니다.</p>
@@ -55,10 +56,11 @@ function discoveryEventCard(event, id, body) {
     <h4>${esc(event.title)}</h4>${body}</article>`;
 }
 
-function fillDiscoveryTimeline(root, events, signalRows) {
+function fillDiscoveryTimeline(root, events, signalRows, crossFacts) {
   const signals = signalRows.flatMap(row => row.signals.map(type => ({
     date: row.date, type, title: signalLabel(type), badge: "발굴 신호",
     summary: type === "cross" ? "5일 이동평균선이 20일 이동평균선 위로 올라섰습니다." : "마감 가격이 20일 이동평균선 위로 올라섰습니다.",
+    facts: type === "cross" ? crossFacts.get(row.date) : undefined,
   })));
   const waiting = [...signals, ...events.map(event => ({ ...event, type: "filing", badge: filingLabel(event.kind) }))]
     .sort((a, b) => b.date.localeCompare(a.date) || Number(a.type === "filing") - Number(b.type === "filing"));
@@ -110,6 +112,53 @@ function bollingerBands(rows, middle) {
   });
 }
 
+function bandWidthRank(band, recent) {
+  if (recent.length !== 60 || !recent.every(Boolean)) return null;
+  return recent.reduce((count, item) => count + (item.width < band.width ? 1 : item.width === band.width ? 0.5 : 0), 0) / 60;
+}
+
+function goldenCrossFacts(rows, bands, signalRows) {
+  const indexByDay = new Map(rows.map(({ time }, index) => [time.replaceAll("-", ""), index]));
+  const facts = new Map();
+  const formatWidth = band => band ? `${num(band.width, 1)}%` : "비교 자료 없음";
+  for (const signal of signalRows) {
+    if (!signal.signals.includes("cross")) continue;
+    const index = indexByDay.get(signal.date) ?? -1;
+    const day = bands[index];
+    const yesterday = bands[index - 1];
+    const past = bands.slice(Math.max(0, index - 5), Math.max(0, index));
+    const narrowest = past.length === 5 && past.every(Boolean)
+      ? past.reduce((lowest, band) => band.width < lowest.width ? band : lowest)
+      : null;
+    const narrowIndex = narrowest ? indexByDay.get(narrowest.time.replaceAll("-", "")) : -1;
+    const rank = narrowest ? bandWidthRank(narrowest, bands.slice(Math.max(0, narrowIndex - 59), narrowIndex + 1)) : null;
+    const movement = day && yesterday
+      ? Math.round(day.width * 10) - Math.round(yesterday.width * 10) : 0;
+    const baseline = rows.slice(Math.max(0, index - 21), Math.max(0, index));
+    const volume = rows[index]?.volume;
+    const avg = baseline.length === 21 && baseline.every(row => Number.isFinite(row.volume))
+      ? baseline.reduce((sum, row) => sum + row.volume, 0) / 21 : 0;
+    const ratio = Number.isFinite(signal.volume_ratio) ? signal.volume_ratio
+      : Number.isFinite(volume) && avg > 0 ? volume / avg : null;
+    facts.set(signal.date, [
+      ["직전 5일 최저 폭", formatWidth(narrowest) + (rank != null && rank <= 0.2 ? " · 최근 60일 중 좁은 편" : "")],
+      ["전일 → 당일 밴드 폭", (day && yesterday ? `${formatWidth(yesterday)} → ` : "") + formatWidth(day)
+        + (movement ? movement > 0 ? " · 확대" : " · 축소" : "")],
+      ["당일 거래량 / 직전 21일 평균", ratio == null ? "비교 자료 없음" : `${num(ratio, 2)}배`],
+    ]);
+  }
+  return facts;
+}
+
+function fillGoldenCrossSummary(root, facts) {
+  const latest = [...facts.keys()].sort().at(-1);
+  if (!latest) return;
+  const panel = root.querySelector(".discovery-cross-context");
+  panel.innerHTML = `<h4>골든크로스 당일 비교 <time datetime="${isoDay(latest)}">${ymd(latest)}</time></h4>
+    <dl>${facts.get(latest).map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
+  panel.hidden = false;
+}
+
 function fillBandPanel(panel, band, recent) {
   if (!band) {
     panel.textContent = "이 날짜에는 밴드를 계산할 최근 20거래일 종가가 부족합니다.";
@@ -117,9 +166,7 @@ function fillBandPanel(panel, band, recent) {
   }
   const p = band.position;
   const position = p > 1 ? "상단 위" : p < 0 ? "하단 아래" : p >= 2 / 3 ? "상단 쪽" : p <= 1 / 3 ? "하단 쪽" : "중간";
-  const rank = recent.length === 60 && recent.every(Boolean)
-    ? recent.reduce((count, item) => count + (item.width < band.width ? 1 : item.width === band.width ? 0.5 : 0), 0) / 60
-    : null;
+  const rank = bandWidthRank(band, recent);
   const comparison = rank == null ? "" : `<small>최근 60거래일 중 ${rank <= 0.2 ? "좁은 편" : rank >= 0.8 ? "넓은 편" : "보통"}</small>`;
   panel.innerHTML = `<div class="discovery-band-title"><span>밴드 위치</span><strong>${position}</strong></div>
     <div class="discovery-band-track" aria-hidden="true"><i style="left:${Math.max(0, Math.min(1, p)) * 100}%"></i></div>
@@ -128,8 +175,7 @@ function fillBandPanel(panel, band, recent) {
       <span>폭 <b>${num(band.width, 1)}%</b> ${comparison}</span></div>`;
 }
 
-function mountBollingerBands(lwc, chart, root, rows, middle, priceFormat) {
-  const bands = bollingerBands(rows, middle);
+function mountBollingerBands(lwc, chart, root, rows, bands, priceFormat) {
   const toggle = root.querySelector(".discovery-band-toggle");
   if (!bands.some(Boolean)) return () => {};
 
@@ -289,7 +335,7 @@ function chartLabels(chart, priceSeries, layer, annotations, onSelect) {
   };
 }
 
-function mountDiscoveryChart(lwc, root, rows, signals, filingByDate) {
+function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate) {
   const host = root.querySelector(".discovery-chart");
   const quote = root.querySelector(".discovery-chart-quote");
   const ranges = root.querySelector(".discovery-ranges");
@@ -328,7 +374,7 @@ function mountDiscoveryChart(lwc, root, rows, signals, filingByDate) {
     });
     verified.setData(rows.flatMap(({ time, close, open }) => close != null && open == null ? [{ time, value: close }] : []));
   }
-  const short = averageSeries(rows, 5), long = averageSeries(rows, 20);
+  const short = averageSeries(rows, 5);
   for (const [data, color] of [[short, CROSS_COLOR], [long, RECOVERY_COLOR]]) {
     const average = chart.addSeries(lwc.LineSeries, { ...seriesOptions, color, lineWidth: 2 });
     average.setData(data);
@@ -387,7 +433,7 @@ function mountDiscoveryChart(lwc, root, rows, signals, filingByDate) {
 
   const latest = rows.findLast(row => row.close != null);
   closeLine.createPriceLine({ price: latest.close, color: muted, lineWidth: 1, lineStyle: lwc.LineStyle.Dotted });
-  const showBand = mountBollingerBands(lwc, chart, root, rows, long, priceFormat);
+  const showBand = mountBollingerBands(lwc, chart, root, rows, bands, priceFormat);
   let shownQuote;
   const showQuote = row => {
     if (row === shownQuote) return;
@@ -451,9 +497,13 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
   const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
+  const long = averageSeries(rows, 20);
+  const bands = bollingerBands(rows, long);
+  const crossFacts = goldenCrossFacts(rows, bands, discovery.signals);
+  fillGoldenCrossSummary(root, crossFacts);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals);
+  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts);
 
   if (!rows.some(row => row.close != null)) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
@@ -468,7 +518,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);
-    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, signals, byDate);
+    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, long, bands, signals, byDate);
   } catch (error) {
     disposeDiscoveryChart();
     root.querySelector(".discovery-chart-plot").hidden = true;
