@@ -7,6 +7,7 @@ const RECOVERY_COLOR = "#f6bf72";
 const isoDay = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 let liveDiscoveryChart;
 let disposeChartLabels;
+let preferredPriceView = "candles";
 
 function discoveryDetailShell() {
   return `<section class="discovery-detail" id="discovery-detail" aria-label="일봉·거래량과 공시">
@@ -19,6 +20,10 @@ function discoveryDetailShell() {
         </div>
         <div class="discovery-key"><span><i class="discovery-cross-key">─</i> 5일선</span>
           <span><i class="discovery-ma20-key">─</i> 20일선</span></div>
+        <div class="discovery-price-views" role="group" aria-label="가격 표시 방식" hidden>
+          <button type="button" data-price-view="candles" aria-pressed="false">캔들봉</button>
+          <button type="button" data-price-view="close" aria-pressed="false">종가 점</button>
+        </div>
         <button class="discovery-band-toggle" type="button" aria-pressed="false" hidden>볼린저밴드</button>
       </div>
       <div class="discovery-chart-plot" hidden>
@@ -56,7 +61,7 @@ function discoveryEventCard(event, id, body) {
     <h4>${esc(event.title)}</h4>${body}</article>`;
 }
 
-function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves) {
+function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, catalogAvailable) {
   const signals = signalRows.flatMap(row => row.signals.map(type => ({
     date: row.date, type, title: signalLabel(type), badge: "발굴 신호",
     summary: type === "cross" ? "5일 이동평균선이 20일 이동평균선 위로 올라섰습니다." : "마감 가격이 20일 이동평균선 위로 올라섰습니다.",
@@ -83,7 +88,7 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves) {
   });
   root.querySelector(".discovery-timeline").innerHTML = cards.length
     ? `<h3>발굴 신호와 주요 공시</h3><div class="discovery-event-list">${cards.join("")}</div>`
-    : '<p class="hint">저장된 신호와 주요 공시가 없습니다.</p>';
+    : `<p class="hint">${catalogAvailable ? "저장된 신호와 주요 공시가 없습니다." : "공시 자료를 불러오지 못했습니다."}</p>`;
   return { signals, byDate };
 }
 
@@ -243,6 +248,18 @@ function thirdWaveCandidates(rows, bands) {
     });
   }
   return waves;
+}
+
+function trackedWaveEvent(rows, track, date) {
+  if (!/^\d{8}$/.test(track?.since || "") || track.since > date) return [];
+  const row = rows.find(row => row.time === isoDay(track.since));
+  if (row?.close == null) return [];
+  return [{
+    date: track.since, type: "tracked-wave", badge: "주식레이더 추적",
+    title: "3파 감지",
+    summary: "수급·재무에 표시된 3파 흐름이 처음 감지된 날짜입니다. 차트의 ‘3파 후보’는 눌림 뒤 전고점을 돌파한 날짜에 따로 표시됩니다.",
+    facts: [["감지일 종가", `${num(row.close)}원`]],
+  }];
 }
 
 function fillBandPanel(panel, band, recent) {
@@ -413,12 +430,13 @@ function chartLabels(chart, priceSeries, layer, annotations, onSelect) {
   chart.timeScale().subscribeVisibleLogicalRangeChange(refresh);
   chart.subscribeCrosshairMove(refresh);
   refresh();
-  return () => {
+  const dispose = () => {
     cancelAnimationFrame(frame);
     resize.disconnect();
     chart.timeScale().unsubscribeVisibleLogicalRangeChange(refresh);
     chart.unsubscribeCrosshairMove(refresh);
   };
+  return { dispose, refresh };
 }
 
 function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate) {
@@ -428,6 +446,8 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
   root.querySelector(".discovery-chart-plot").hidden = quote.hidden = root.querySelector(".discovery-toolbar").hidden = false;
   const hasCandles = rows.some(row => row.open != null);
   const hasCloseOnly = rows.some(row => row.close != null && row.open == null);
+  const priceViewControls = root.querySelector(".discovery-price-views");
+  const showCandles = hasCandles && preferredPriceView === "candles";
 
   const priceFormat = { type: "custom", minMove: 1, formatter: value => num(value) };
   const up = "#ff716d", down = "#6f9fff", grid = "#263547", muted = "#a1b2c6";
@@ -445,20 +465,23 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
   // 종가만 확인된 날도 같은 시간축에 표시한다. 확인되지 않은 시·고·저로 봉을 만들지 않는다.
   const closeLine = chart.addSeries(lwc.LineSeries, {
     ...seriesOptions, color: "#d9e6f2", lineWidth: 1,
-    lineVisible: !hasCandles, pointMarkersVisible: !hasCandles, crosshairMarkerVisible: false,
+    lineVisible: !showCandles, pointMarkersVisible: !showCandles, crosshairMarkerVisible: false,
   });
   closeLine.setData(rows.map(({ time, close }) => close == null ? { time } : { time, value: close }));
+  let candles, closeOnly;
   if (hasCandles) {
-    const candles = chart.addSeries(lwc.CandlestickSeries, {
+    candles = chart.addSeries(lwc.CandlestickSeries, {
       ...seriesOptions, upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false,
+      visible: showCandles,
     });
     candles.setData(rows.map(row => row.open == null ? { time: row.time } : row));
   }
   if (hasCandles && hasCloseOnly) {
-    const verified = chart.addSeries(lwc.LineSeries, {
+    closeOnly = chart.addSeries(lwc.LineSeries, {
       ...seriesOptions, color: muted, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 3,
+      visible: showCandles,
     });
-    verified.setData(rows.flatMap(({ time, close, open }) => close != null && open == null ? [{ time, value: close }] : []));
+    closeOnly.setData(rows.flatMap(({ time, close, open }) => close != null && open == null ? [{ time, value: close }] : []));
   }
   const short = averageSeries(rows, 5);
   for (const [data, color] of [[short, CROSS_COLOR], [long, RECOVERY_COLOR]]) {
@@ -484,7 +507,9 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
     const time = isoDay(event.date);
     const row = rowByTime.get(time);
     if (row?.close == null) return [];
-    if (event.type === "wave") return [{ event, type: event.type, text: "3파 후보", time, price: row.close }];
+    if (event.type === "wave" || event.type === "tracked-wave") {
+      return [{ event, type: event.type, text: event.type === "wave" ? "3파 후보" : event.title, time, price: row.close }];
+    }
     const isCross = event.type === "cross";
     const now = longByDate.get(time);
     const previousTime = previousByTime.get(time);
@@ -512,7 +537,24 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
     annotations.push({ event, type: "filing", text, time, price: row.high ?? row.close });
   }
   annotations.sort((a, b) => a.time.localeCompare(b.time) || a.event.date.localeCompare(b.event.date));
-  disposeChartLabels = chartLabels(chart, closeLine, root.querySelector(".discovery-chart-labels"), annotations, event => focusDiscoveryEvent(root, event));
+  const labels = chartLabels(chart, closeLine, root.querySelector(".discovery-chart-labels"), annotations, event => focusDiscoveryEvent(root, event));
+  disposeChartLabels = labels.dispose;
+  if (hasCandles) {
+    const buttons = [...priceViewControls.querySelectorAll("button")];
+    buttons.forEach(button => {
+      button.setAttribute("aria-pressed", button.dataset.priceView === preferredPriceView);
+      button.addEventListener("click", () => {
+        preferredPriceView = button.dataset.priceView;
+        const isCandleView = preferredPriceView === "candles";
+        buttons.forEach(control => control.setAttribute("aria-pressed", control === button));
+        candles.applyOptions({ visible: isCandleView });
+        closeOnly?.applyOptions({ visible: isCandleView });
+        closeLine.applyOptions({ lineVisible: !isCandleView, pointMarkersVisible: !isCandleView });
+        labels.refresh();
+      });
+    });
+    priceViewControls.hidden = false;
+  }
   chart.subscribeClick(({ time }) => {
     const event = chartDates.get(time)?.[0];
     if (event) focusDiscoveryEvent(root, event);
@@ -550,11 +592,15 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
   showRange(rangeButtons[matchMedia("(max-width: 520px)").matches ? 0 : 1]);
 }
 
-const discoveryFilingData = () => {
-  const key = "charts/candles/disclosures";
+function discoveryChartData(file) {
+  const key = `charts/candles/${file}`;
   return (shardCache[key] ||= fetch(`data/${key}.json`, { cache: "no-cache" })
-    .then(response => response.ok ? response.json() : null).catch(() => null));
-};
+    .then(response => response.ok ? response.json() : null).catch(() => null)
+    .then(data => {
+      if (data == null) delete shardCache[key];
+      return data;
+    }));
+}
 
 function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
   const saved = new Map([...savedSeries].filter(([, close]) => Number.isFinite(close)));
@@ -578,7 +624,7 @@ function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
 
 async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   const [bundle, catalog, scan] = await Promise.all([
-    loadShard("charts/candles", code), discoveryFilingData(), fetchDiscovery(date),
+    discoveryChartData(shardOf(code)), discoveryChartData("disclosures"), fetchDiscovery(date),
   ]);
   const discovery = { date, signals: (scan?.items || []).filter(row => row.code === code) };
   if (!root.isConnected || !$("#detail").open) return;
@@ -590,7 +636,9 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   fillGoldenCrossSummary(root, crossFacts);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts, thirdWaveCandidates(rows, bands));
+  const activeWave = state.data?.base_date === date ? state.data.replay?.wave3?.now?.[code] : null;
+  const waves = [...thirdWaveCandidates(rows, bands), ...trackedWaveEvent(rows, activeWave, date)];
+  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts, waves, Boolean(catalog));
 
   if (!rows.some(row => row.close != null)) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
@@ -602,7 +650,9 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   if (header) header.textContent = num(last.close);
   const incomplete = rows.some(row => row.closeOnly);
   const candleCount = rows.filter(row => row.open != null).length;
-  status.textContent = `${ymd(lastDay)} 마감${candleCount ? ` · 일봉 ${candleCount}거래일` : ""}${incomplete ? " · 일부 날짜는 종가만 표시" : ""}` +
+  const priceStatus = !bundle ? " · 일봉·거래량을 불러오지 못했습니다" : candleCount
+    ? ` · 일봉 ${candleCount}거래일${incomplete ? " · 일부 날짜는 종가만 표시" : ""}` : " · 종가만 확인됨";
+  status.textContent = `${ymd(lastDay)} 마감${priceStatus}` +
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);

@@ -169,7 +169,9 @@ def write_bundle(root, base, daily, listing, reports, signals=(), *, history_day
         path = folder / f"{index}.json"
         return json.loads(path.read_text()) if path.exists() else {}
 
-    cached_days = set(cached_block(0).get("days", []))
+    cached_days = set(cached_block(0).get("days", [])) if all(
+        (folder / f"{index}.json").is_file() for index in range(16)
+    ) else set()
     missing = [day for day in history_days if day not in daily and day not in cached_days]
     if missing:
         daily = {**sources.daily_ohlcv(missing), **daily}
@@ -216,9 +218,9 @@ def bootstrap(root):
 
     root = Path(root)
     catalog = root / "charts" / "candles" / "disclosures.json"
-    if catalog.exists() and json.loads(catalog.read_text()).get("lookback", 0) >= LOOKBACK:
-        return
     base = json.loads((root / "index.json").read_text())["latest"]
+    if catalog.exists():
+        base = max(base, json.loads(catalog.read_text()).get("date", ""))
     days = sources.business_days(base, LOOKBACK)
     listing = {c: row for c, row in sources.listing(base).items()
                if row["market"] in ("KOSPI", "KOSDAQ") and is_common_stock(c, row["name"], row["section"])}

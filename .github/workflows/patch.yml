@@ -71,6 +71,9 @@ jobs:
           done
           echo "::warning::캐시 저장 실패"
       - run: rm -rf site/data/hist
+      - name: 배포 일봉·공시 확인
+        if: vars.PAGES_ENABLED == 'true'
+        run: python .github/scripts/verify-chart-bundle.py site/data
       - if: vars.PAGES_ENABLED == 'true'
         uses: actions/upload-pages-artifact@v3
         with:

@@ -100,6 +100,9 @@ jobs:
           done
           echo "::warning::차트·재무 캐시 저장 실패 — 다음 수집 때 다시 받음"
       - run: rm -rf site/data/hist   # 긴 종가 기록은 수집용이라 화면 배포엔 안 넣음
+      - name: 배포 일봉·공시 확인
+        if: vars.PAGES_ENABLED == 'true'
+        run: python .github/scripts/verify-chart-bundle.py site/data
       - if: vars.PAGES_ENABLED == 'true'
         uses: actions/upload-pages-artifact@v3
         with:

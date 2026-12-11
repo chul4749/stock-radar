@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: collect
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -29,13 +29,14 @@ jobs:
       - name: 차트·재무 받기
         run: |
           if git fetch -q --depth=1 origin data-cache; then
+            echo "CHART_CACHE_PARENT=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
             mkdir -p site/data && git archive FETCH_HEAD | tar -x -C site/data
           fi
           rm -rf site/data/hist   # 200일선용 긴 종가 기록은 수집용 (화면 배포엔 안 넣음)
       - name: 발굴 일봉 초기 수집 여부
         id: candles
         run: |
-          if ! jq -e '.lookback >= 180' site/data/charts/candles/disclosures.json >/dev/null 2>&1; then
+          if ! python .github/scripts/verify-chart-bundle.py site/data; then
             echo "bootstrap=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v5
@@ -53,6 +54,23 @@ jobs:
         run: |
           pip install -r requirements.txt
           python -m collector.discovery_chart site/data
+      - name: 배포 일봉·공시 확인
+        run: python .github/scripts/verify-chart-bundle.py site/data
+      - name: 초기 수집한 일봉·공시 캐시 저장
+        if: steps.candles.outputs.bootstrap == 'true'
+        run: |
+          cache_index=$(mktemp -d "$RUNNER_TEMP/radar-candles.XXXXXX")
+          export GIT_INDEX_FILE="$cache_index/index"
+          parent=()
+          if [ -n "$CHART_CACHE_PARENT" ]; then
+            git read-tree "$CHART_CACHE_PARENT"
+            parent=(-p "$CHART_CACHE_PARENT")
+          fi
+          git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$GITHUB_WORKSPACE/site/data" \
+            -C "$GITHUB_WORKSPACE/site/data" add -f charts/candles
+          commit=$(git -c user.name=stock-radar-bot -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit-tree "$(git write-tree)" "${parent[@]}" -m "일봉·공시 초기 수집")
+          git push origin "$commit:refs/heads/data-cache"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/

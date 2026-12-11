@@ -52,6 +52,9 @@ jobs:
             mkdir -p site/data && git archive FETCH_HEAD | tar -x -C site/data
           fi
           rm -rf site/data/hist   # 200일선용 긴 종가 기록은 수집용 (화면 배포엔 안 넣음)
+      - name: 배포 일봉·공시 확인
+        if: vars.PAGES_ENABLED == 'true'
+        run: python .github/scripts/verify-chart-bundle.py site/data
       - if: vars.PAGES_ENABLED == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
