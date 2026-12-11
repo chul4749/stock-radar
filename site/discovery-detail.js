@@ -19,11 +19,13 @@ function discoveryDetailShell() {
         </div>
         <div class="discovery-key"><span><i class="discovery-cross-key">─</i> 5일선</span>
           <span><i class="discovery-ma20-key">─</i> 20일선</span></div>
+        <button class="discovery-band-toggle" type="button" aria-pressed="false" hidden>볼린저밴드</button>
       </div>
       <div class="discovery-chart-plot" hidden>
         <div class="discovery-chart" aria-label="가격 및 거래량 차트"></div>
         <div class="discovery-chart-labels"></div>
       </div>
+      <section class="discovery-band-panel" aria-label="볼린저밴드 위치와 폭" hidden></section>
       <div class="discovery-chart-quote" hidden></div>
       <p class="discovery-chart-status">차트를 불러오는 중입니다.</p>
     </div>
@@ -93,6 +95,112 @@ function averageSeries(rows, count) {
     if (window.length !== count || window.some(row => row.close == null)) return [];
     return [{ time, value: window.reduce((sum, row) => sum + row.close, 0) / count }];
   });
+}
+
+function bollingerBands(rows, middle) {
+  const averageByDate = new Map(middle.map(({ time, value }) => [time, value]));
+  return rows.map(({ time, close }, i) => {
+    const mean = averageByDate.get(time);
+    if (mean == null || mean <= 0) return null;
+    const window = rows.slice(i - 19, i + 1);
+    const deviation = Math.sqrt(window.reduce((sum, row) => sum + (row.close - mean) ** 2, 0) / 20);
+    const upper = mean + 2 * deviation, lower = mean - 2 * deviation;
+    const span = upper - lower;
+    return { time, upper, lower, width: span / mean * 100, position: span > 0 ? (close - lower) / span : 0.5 };
+  });
+}
+
+function fillBandPanel(panel, band, recent) {
+  if (!band) {
+    panel.textContent = "이 날짜에는 밴드를 계산할 최근 20거래일 종가가 부족합니다.";
+    return;
+  }
+  const p = band.position;
+  const position = p > 1 ? "상단 위" : p < 0 ? "하단 아래" : p >= 2 / 3 ? "상단 쪽" : p <= 1 / 3 ? "하단 쪽" : "중간";
+  const rank = recent.length === 60 && recent.every(Boolean)
+    ? recent.reduce((count, item) => count + (item.width < band.width ? 1 : item.width === band.width ? 0.5 : 0), 0) / 60
+    : null;
+  const comparison = rank == null ? "" : `<small>최근 60거래일 중 ${rank <= 0.2 ? "좁은 편" : rank >= 0.8 ? "넓은 편" : "보통"}</small>`;
+  panel.innerHTML = `<div class="discovery-band-title"><span>밴드 위치</span><strong>${position}</strong></div>
+    <div class="discovery-band-track" aria-hidden="true"><i style="left:${Math.max(0, Math.min(1, p)) * 100}%"></i></div>
+    <div class="discovery-band-ticks" aria-hidden="true"><span>하단</span><span>20일선</span><span>상단</span></div>
+    <div class="discovery-band-values"><span>하단 <b>${num(band.lower)}원</b></span><span>상단 <b>${num(band.upper)}원</b></span>
+      <span>폭 <b>${num(band.width, 1)}%</b> ${comparison}</span></div>`;
+}
+
+function mountBollingerBands(lwc, chart, root, rows, middle, priceFormat) {
+  const bands = bollingerBands(rows, middle);
+  const toggle = root.querySelector(".discovery-band-toggle");
+  if (!bands.some(Boolean)) return () => {};
+
+  const panel = root.querySelector(".discovery-band-panel");
+  const indexByDate = new Map(rows.map(({ time }, i) => [time, i]));
+  const edges = ["upper", "lower"].map(edge => {
+    const line = chart.addSeries(lwc.LineSeries, {
+      priceFormat, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      color: "#9e89d4", lineWidth: 1, visible: false,
+    });
+    line.setData(rows.map(({ time }, i) => bands[i] ? { time, value: bands[i][edge] } : { time }));
+    return line;
+  });
+
+  let enabled = false, shownDate;
+  const renderer = {
+    draw(target) {
+      if (!enabled) return;
+      const timeScale = chart.timeScale();
+      target.useMediaCoordinateSpace(({ context }) => {
+        context.fillStyle = "rgba(162, 124, 234, 0.13)";
+        let run = [];
+        const fill = () => {
+          if (run.length > 1) {
+            context.beginPath();
+            context.moveTo(run[0].x, run[0].top);
+            for (const point of run) context.lineTo(point.x, point.top);
+            for (const point of run.reverse()) context.lineTo(point.x, point.bottom);
+            context.closePath();
+            context.fill();
+          }
+          run = [];
+        };
+        for (const band of bands) {
+          if (!band) {
+            fill();
+            continue;
+          }
+          const x = timeScale.timeToCoordinate(band.time);
+          const top = edges[0].priceToCoordinate(band.upper);
+          const bottom = edges[1].priceToCoordinate(band.lower);
+          if (x == null || top == null || bottom == null) fill();
+          else run.push({ x, top, bottom });
+        }
+        fill();
+      });
+    },
+  };
+  const view = { zOrder: () => "bottom", renderer: () => renderer };
+  edges[0].attachPrimitive({ paneViews: () => [view] });
+
+  const show = time => {
+    if (time === shownDate) return;
+    shownDate = time;
+    if (!enabled) return;
+    const i = indexByDate.get(time);
+    fillBandPanel(panel, bands[i], bands.slice(Math.max(0, i - 59), i + 1));
+  };
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    enabled = !enabled;
+    toggle.setAttribute("aria-pressed", enabled);
+    panel.hidden = !enabled;
+    edges.forEach(edge => edge.applyOptions({ visible: enabled }));
+    if (enabled) {
+      const date = shownDate;
+      shownDate = undefined;
+      show(date);
+    }
+  });
+  return show;
 }
 
 function chartLabels(chart, priceSeries, layer, annotations, onSelect) {
@@ -279,10 +387,12 @@ function mountDiscoveryChart(lwc, root, rows, signals, filingByDate) {
 
   const latest = rows.findLast(row => row.close != null);
   closeLine.createPriceLine({ price: latest.close, color: muted, lineWidth: 1, lineStyle: lwc.LineStyle.Dotted });
+  const showBand = mountBollingerBands(lwc, chart, root, rows, long, priceFormat);
   let shownQuote;
   const showQuote = row => {
     if (row === shownQuote) return;
     shownQuote = row;
+    showBand(row.time);
     const values = row.open == null ? [["종가", `${num(row.close)}원`]] : [
       ["시가", num(row.open)], ["고가", num(row.high)], ["저가", num(row.low)], ["종가", num(row.close)],
     ];
