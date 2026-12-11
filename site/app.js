@@ -1516,7 +1516,7 @@ function w3Tag(w) {
 function w3Line(w) {
   if (!w) return "";
   const p = w3Past();
-  return `<h3 class="sub">단기 파동 참고 ${infoBtn("wave3")}</h3>${infoBox("wave3")}<p class="interp">단기 패턴 감지일 ${w.since ? ymd(w.since).slice(5) : "–"} · 세 번째 오름이 첫 오름의 ${num(w.w3x, 1)}배<br><small>차트의 3파 후보에는 120일선 방향, 60일 고점 돌파, 거래량 조건도 적용합니다.</small>${p ? `<br><small>${esc(p)}</small>` : ""}</p>`;
+  return `<h3 class="sub">단기 파동 참고 ${infoBtn("wave3")}</h3>${infoBox("wave3")}<p class="interp">단기 패턴 감지일 ${w.since ? ymd(w.since).slice(5) : "–"} · 세 번째 오름이 첫 오름의 ${num(w.w3x, 1)}배<br><small>차트의 ‘3파 관찰’은 고가·저가로 파동을 잡고, 종가가 60거래일 최고가를 넘은 날의 거래량을 함께 확인합니다.</small>${p ? `<br><small>${esc(p)}</small>` : ""}</p>`;
 }
 
 // OpenDART '사는' 공시 (최근 10영업일): 임원·주요주주 매수, 5% 큰손 장내매수, 자사주 취득 결정

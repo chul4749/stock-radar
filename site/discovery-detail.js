@@ -6,6 +6,10 @@ const CROSS_COLOR = "#4aced0";
 const RECOVERY_COLOR = "#f6bf72";
 const BAND_EXPANSION_MIN = 5;
 const SIGNAL_VOLUME_MIN = 1.5;
+const WAVE_RULES = {
+  pivotBasis: "extremes", retracementMin: 0.236, retracementMax: 0.786, trendDays: 0,
+  pivotConfirmDays: 2, initialRise: 0.10, riseDays: 5, pullbackDays: 3, breakoutLookback: 60, volumeMin: 1.5,
+};
 const isoDay = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 let liveDiscoveryChart;
 let disposeChartLabels;
@@ -107,6 +111,25 @@ function averageSeries(rows, count) {
     if (window.length !== count || window.some(row => row.close == null)) return [];
     return [{ time, value: window.reduce((sum, row) => sum + row.close, 0) / count }];
   });
+}
+
+function chartSignalRows(rows, fast, slow, scanRows) {
+  // 발굴 목록은 최근 6거래일만 담는다. 상세 핀은 차트의 동일한 이동평균선에서 계산한다.
+  const existing = new Map(scanRows.map(row => [row.date, { ...row, signals: row.signals.filter(type => type !== "cross") }]));
+  const byTime = series => new Map(series.map(({ time, value }) => [time, value]));
+  const fastValues = byTime(fast), slowValues = byTime(slow);
+  let previous;
+  for (const { time } of rows) {
+    const diff = fastValues.get(time) - slowValues.get(time);
+    if (previous <= 0 && diff > 0) {
+      const date = time.replaceAll("-", "");
+      const record = existing.get(date) ?? { date, signals: [] };
+      record.signals.unshift("cross");
+      existing.set(date, record);
+    }
+    previous = diff;
+  }
+  return [...existing.values()].filter(row => row.signals.length);
 }
 
 function bollingerBands(rows, middle) {
@@ -221,9 +244,11 @@ function fillGoldenCrossSummary(root, facts) {
   panel.hidden = false;
 }
 
-function thirdWaveCandidates(rows, bands) {
-  const confirmationDays = 2;
-  const trendByDay = new Map(averageSeries(rows, 120).map(({ time, value }) => [time, value]));
+function thirdWaveCandidates(rows, bands, rules = WAVE_RULES) {
+  const { pivotConfirmDays: confirmationDays, breakoutLookback, trendDays } = rules;
+  const highKey = rules.pivotBasis === "close" ? "close" : "high";
+  const lowKey = rules.pivotBasis === "close" ? "close" : "low";
+  const trendByDay = new Map(trendDays ? averageSeries(rows, trendDays).map(({ time, value }) => [time, value]) : []);
   const waves = [], pivots = [];
   let segmentStart = 0;
   for (let index = 0; index < rows.length; index++) {
@@ -238,11 +263,11 @@ function thirdWaveCandidates(rows, bands) {
     const before = rows.slice(center - confirmationDays, center);
     const after = rows.slice(center + 1, index + 1);
     const pivot = rows[center];
-    const isHigh = before.every(row => row.high <= pivot.high) && after.every(row => row.high < pivot.high);
-    const isLow = before.every(row => row.low >= pivot.low) && after.every(row => row.low > pivot.low);
+    const isHigh = before.every(row => row[highKey] <= pivot[highKey]) && after.every(row => row[highKey] < pivot[highKey]);
+    const isLow = before.every(row => row[lowKey] >= pivot[lowKey]) && after.every(row => row[lowKey] > pivot[lowKey]);
     if (isHigh !== isLow) {
       const type = isHigh ? "high" : "low";
-      const price = pivot[type];
+      const price = pivot[isHigh ? highKey : lowKey];
       const last = pivots.at(-1);
       if (last?.type !== type) pivots.push({ index: center, type, price });
       else if (isHigh ? price >= last.price : price <= last.price) {
@@ -253,18 +278,18 @@ function thirdWaveCandidates(rows, bands) {
     const [start, peak, pullback] = pivots.slice(-3);
     if (!pullback || pullback.type !== "low" || bar.close <= peak.price) continue;
     const rise = peak.price - start.price;
-    if (rise / start.price < 0.10 || peak.index - start.index < 5 || pullback.index - peak.index < 3) continue;
+    if (rise / start.price < rules.initialRise || peak.index - start.index < rules.riseDays || pullback.index - peak.index < rules.pullbackDays) continue;
     const retracement = (peak.price - pullback.price) / rise;
-    if (retracement < 0.25 || retracement > 0.65 || pullback.price <= start.price) continue;
-    if (index - segmentStart < 60) continue;
-    const majorHigh = Math.max(...rows.slice(index - 60, index).map(row => row.high));
+    if (retracement < rules.retracementMin || retracement > rules.retracementMax || pullback.price <= start.price) continue;
+    if (index - segmentStart < breakoutLookback) continue;
+    const majorHigh = breakoutLookback ? Math.max(...rows.slice(index - breakoutLookback, index).map(row => row.high)) : peak.price;
     const trend = trendByDay.get(bar.time);
-    const earlierTrend = trendByDay.get(rows[index - 10].time);
-    if (!(bar.close > majorHigh && bar.close > trend && trend > earlierTrend)) continue;
+    const earlierTrend = trendByDay.get(rows[index - 10]?.time);
+    if (!(bar.close > majorHigh) || (trendDays && !(bar.close > trend && trend > earlierTrend))) continue;
     const compare = eventDayComparison(rows, bands, index);
-    if (compare.ratio == null || compare.ratio < SIGNAL_VOLUME_MIN) continue;
+    if (compare.ratio == null || compare.ratio < rules.volumeMin) continue;
     // 이 눌림 저점이 깨졌거나 같은 파동을 이미 표시했다면 다시 찍지 않는다.
-    if (rows.slice(pullback.index + 1, index + 1).some(row => row.low < pullback.price)
+    if (rows.slice(pullback.index + 1, index + 1).some(row => row[lowKey] < pullback.price)
         || waves.at(-1)?.pullbackIndex === pullback.index) continue;
 
     const pivotText = point => {
@@ -272,19 +297,20 @@ function thirdWaveCandidates(rows, bands) {
       return `${day} · ${num(point.price)}원`;
     };
     waves.push({
-      date: bar.time.replaceAll("-", ""), type: "wave", badge: "장기 추세 확인",
-      title: "3파 후보 · 60일 고점 돌파",
+      date: bar.time.replaceAll("-", ""), type: "wave", badge: "관찰용",
+      title: `3파 관찰 · ${breakoutLookback ? `${breakoutLookback}일 고점` : "첫 상승 고점"} 돌파`,
       pullbackIndex: pullback.index,
-      summary: "120일선이 오르는 가운데, 상승 후 눌림을 거친 종가가 직전 60거래일 최고가를 넘었습니다.",
+      summary: `상승 후 눌림을 거친 종가가 ${breakoutLookback ? `직전 ${breakoutLookback}거래일 최고가를` : "첫 상승 고점을"} 넘었습니다.`,
       facts: [
         ["첫 상승 시작점", pivotText(start)],
         ["첫 상승 고점", pivotText(peak)],
         ["눌림 저점", `${pivotText(pullback)} · 상승폭의 ${num(retracement * 100, 1)}% 되돌림`],
-        ["60일 고점 → 돌파 종가", `${num(majorHigh)}원 → ${num(bar.close)}원`],
-        ["120일선", `${num(earlierTrend)}원 → ${num(trend)}원 · 10거래일 전 대비`],
+        ["돌파 기준 → 종가", `${num(majorHigh)}원 → ${num(bar.close)}원`],
+        ["파동 무효화", `첫 상승 시작가 ${num(start.price)}원 하회`],
+        ...(trendDays ? [[`${trendDays}일선`, `${num(earlierTrend)}원 → ${num(trend)}원 · 10거래일 전 대비`]] : []),
         ...compare.facts,
       ],
-      reading: { title: "돌파 유지 확인", detail: "5거래일에 걸친 10% 이상 상승, 3거래일 이상 눌림과 25~65% 되돌림, 평균 1.5배 이상 거래량을 확인했습니다. 이후 종가가 돌파한 60일 고점 위에 있는지 보세요." },
+      reading: { title: "파동 관찰용", detail: `고가·저가로 파동을 잡고 종가로 돌파를 확인합니다. 눌림 폭은 ${num(rules.retracementMin * 100, 1)}~${num(rules.retracementMax * 100, 1)}%, 거래량은 직전 21거래일 평균의 ${num(rules.volumeMin, 1)}배 이상입니다. 이 조합의 매수 우위는 검증 표본에서 확인되지 않았습니다.` },
     });
   }
   return waves;
@@ -467,7 +493,7 @@ function chartLabels(chart, priceSeries, layer, annotations, onSelect) {
   return { dispose, refresh };
 }
 
-function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate) {
+function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filingByDate) {
   const host = root.querySelector(".discovery-chart");
   const quote = root.querySelector(".discovery-chart-quote");
   const ranges = root.querySelector(".discovery-ranges");
@@ -511,7 +537,6 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
     });
     closeOnly.setData(rows.flatMap(({ time, close, open }) => close != null && open == null ? [{ time, value: close }] : []));
   }
-  const short = averageSeries(rows, 5);
   for (const [data, color] of [[short, CROSS_COLOR], [long, RECOVERY_COLOR]]) {
     const average = chart.addSeries(lwc.LineSeries, { ...seriesOptions, color, lineWidth: 2 });
     average.setData(data);
@@ -535,7 +560,7 @@ function mountDiscoveryChart(lwc, root, rows, long, bands, signals, filingByDate
     const time = isoDay(event.date);
     const row = rowByTime.get(time);
     if (row?.close == null) return [];
-    if (event.type === "wave") return [{ event, type: event.type, text: "3파 후보", time, price: row.close }];
+    if (event.type === "wave") return [{ event, type: event.type, text: "3파 관찰", time, price: row.close }];
     const isCross = event.type === "cross";
     const now = longByDate.get(time);
     const previousTime = previousByTime.get(time);
@@ -656,14 +681,16 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
   const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
+  const short = averageSeries(rows, 5);
   const long = averageSeries(rows, 20);
   const bands = bollingerBands(rows, long);
-  const crossFacts = goldenCrossFacts(rows, bands, discovery.signals);
+  const signalRows = chartSignalRows(rows, short, long, discovery.signals);
+  const crossFacts = goldenCrossFacts(rows, bands, signalRows);
   fillGoldenCrossSummary(root, crossFacts);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
   const waves = thirdWaveCandidates(rows, bands);
-  const { signals, byDate } = fillDiscoveryTimeline(root, events, discovery.signals, crossFacts, waves, Boolean(catalog));
+  const { signals, byDate } = fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, Boolean(catalog));
 
   if (!rows.some(row => row.close != null)) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
@@ -681,7 +708,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);
-    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, long, bands, signals, byDate);
+    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, byDate);
   } catch (error) {
     disposeDiscoveryChart();
     root.querySelector(".discovery-chart-plot").hidden = true;
