@@ -314,11 +314,7 @@ const discoveryFilingData = () => {
 };
 
 function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
-  const saved = new Map();
-  (savedSeries?.dates || []).forEach((day, i) => {
-    const close = savedSeries.close[i];
-    if (Number.isFinite(close)) saved.set(day, close);
-  });
+  const saved = new Map([...savedSeries].filter(([, close]) => Number.isFinite(close)));
   for (const row of discovery.signals) {
     if (Number.isFinite(row.close)) saved.set(row.date, row.close);
   }
@@ -337,8 +333,11 @@ function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
   });
 }
 
-async function renderDiscoveryDetail(code, discovery, root, savedSeries, snapshot) {
-  const [bundle, catalog] = await Promise.all([loadShard("charts/candles", code), discoveryFilingData()]);
+async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
+  const [bundle, catalog, scan] = await Promise.all([
+    loadShard("charts/candles", code), discoveryFilingData(), fetchDiscovery(date),
+  ]);
+  const discovery = { date, signals: (scan?.items || []).filter(row => row.code === code) };
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
   const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
