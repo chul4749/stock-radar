@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from . import discovery_chart, etf, logic, reindex, sources
+from . import discovery_chart, etf, exit_research, logic, reindex, sources
 from .util import EOK, KST, log
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -673,6 +673,13 @@ def build_scorecard(base, dates, closes, opens, lows, kospi, kospi_long, reports
                        "stop": "정리선 아래 마감 → 다음 날 시가에 팔고 끝날까지 현금", "breaks": "보유 중 가격이 끊긴 거래는 뺌"},
             "extra": extra, "origins": origins,
             "backfill_dates": backfill_dates, "signal_levels": signal_levels}
+    try:
+        research, waves = exit_research.build(DATA, base, history, origins, bench=bench, regimes=regimes, cost=logic.COST)
+        exit_research.save_json(os.path.join(DATA, "wave-events.json"), waves)
+        card["exit_research"] = research
+    except (OSError, ValueError, KeyError) as e:
+        log(f"  매도 전략 검증 보류: {e}")
+        card["exit_research_error"] = "일봉 캐시 또는 기록 부족 — 다음 수집 때 재검증"
     with open(os.path.join(DATA, "scorecard.json"), "w", encoding="utf-8") as f:
         json.dump(card, f, ensure_ascii=False, separators=(",", ":"), default=_json_default)
     log(f"  기록 {len(history)}일, 통계 {json.dumps(stats, ensure_ascii=False)}")

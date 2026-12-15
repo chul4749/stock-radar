@@ -3314,6 +3314,7 @@ def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 2
     - w3(날마다 '3파처럼 보이는 중' DataFrame)가 있으면 셋째 방법 'w3': 정리선은 그대로 지키면서, 들고 있는 동안
       3파처럼 보인 날(마감 뒤 확인)이 오면 다음 거래되는 날 시가에 절반을 판다. 나머지 절반은 정리선 규칙대로
     """
+    from .exit_research import simulate
     cost = COST if cost is None else cost
     days = list(closes.index)
     pos = {d: i for i, d in enumerate(days)}
@@ -3344,32 +3345,16 @@ def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 2
                     if (g, code, n) in last and i0 - last[(g, code, n)] < n:
                         continue
                     last[(g, code, n)] = i0
-                    path = [buy] + [float(v) for v in cs.iloc[i0 + 1:i0 + n + 1] if not math.isnan(v)]
-                    sell, k_out, spath = float(c_end), None, path
-                    if ex:
-                        for k in range(1, n):
-                            v = cs.iloc[i0 + k]
-                            if math.isnan(v) or v >= ex["stop"]:
-                                continue
-                            for j in range(k + 1, n + 1):
-                                o = os_.iloc[i0 + j] if os_ is not None else None
-                                if o is not None and not math.isnan(o) and o > 0:
-                                    sell, k_out = float(o), k
-                                    spath = [buy] + [float(u) for u in cs.iloc[i0 + 1:i0 + k + 1] if not math.isnan(u)] + [sell]
-                                    break
-                            break
-                    # 3파처럼 보이면 절반 정리 (정리선으로 이미 다 팔았으면 그 뒤는 볼 필요 없음)
-                    half, k_w3 = None, None
-                    if w3 is not None and code in w3.columns:
-                        ws = w3[code].reindex(days).fillna(False).values
-                        for k in range(1, (k_out if k_out else n)):
-                            if ws[i0 + k]:
-                                for j in range(k + 1, n + 1):
-                                    o = os_.iloc[i0 + j] if os_ is not None else cs.iloc[i0 + j]
-                                    if o is not None and not math.isnan(o) and o > 0:
-                                        half, k_w3 = float(o), k
-                                        break
-                                break
+                    o_slice = list(os_.iloc[i0 + 1:i0 + n + 1]) if os_ is not None else [buy] + [float("nan")] * (n - 1)
+                    c_slice = list(cs.iloc[i0 + 1:i0 + n + 1])
+                    stop_px = ex["stop"] if ex else None
+                    hold_result = simulate(o_slice, c_slice, cost=cost)
+                    stop_result = simulate(o_slice, c_slice, stop_px, cost=cost)
+                    wave_result = None
+                    if w3 is not None:
+                        ws = w3[code].reindex(days).fillna(False).values if code in w3.columns else []
+                        signals = {j: None for j in range(n) if len(ws) and ws[i0 + 1 + j]}
+                        wave_result = simulate(o_slice, c_slice, stop_px, signals=signals, trim=.5, cost=cost)
                     mk = bench.get(mkt_of(x.get("market"))) if bench else None
                     if mk is not None:
                         k0, k1 = mk[0].get(days[i0 + 1]), mk[1].get(days[i0 + n])
@@ -3380,26 +3365,18 @@ def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 2
                     m = (k1 / k0 - 1) * 100 if k0 and k1 else None
                     a = acc.setdefault(g, {}).setdefault(n, {"hold": [], "hold_x": [], "stop": [], "stop_x": [], "hit": 0,
                                                              "hold_dd": [], "stop_dd": [], "gap": [], "w3": [], "w3_x": [], "w3_dd": [], "w3_hit": 0})
-                    for kind, price, pth in (("hold", float(c_end), path), ("stop", sell, spath)):
-                        r = (price / buy - 1) * 100 - cost
-                        a[kind].append(r)
+                    for kind, res in (("hold", hold_result), ("stop", stop_result), ("w3", wave_result)):
+                        if res is None:
+                            continue
+                        a[kind].append(res["ret"])
                         if m is not None:
-                            a[kind + "_x"].append(r - m)
-                        a[kind + "_dd"].append(_drawdown(pth))
-                    if w3 is not None:
-                        r_stop = (sell / buy - 1) * 100 - cost
-                        r = (0.5 * ((half / buy - 1) * 100 - cost) + 0.5 * r_stop) if half else r_stop
-                        a["w3"].append(r)
-                        if m is not None:
-                            a["w3_x"].append(r - m)
-                        # 절반 판 뒤엔 남은 절반만 따라감 (판 절반은 그 값에 고정) → 그 기준으로 가장 깊이 빠진 폭
-                        bpath = [v if t <= k_w3 or not half else 0.5 * half + 0.5 * v for t, v in enumerate(spath)] if half else spath
-                        a["w3_dd"].append(_drawdown(bpath))
-                        if half:
-                            a["w3_hit"] += 1
-                    if k_out:
+                            a[kind + "_x"].append(res["ret"] - m)
+                        a[kind + "_dd"].append(res["dd"])
+                    if wave_result and any(f[1] == "wave" for f in wave_result["fills"]):
+                        a["w3_hit"] += 1
+                    if stop_result["fixed_fill"] is not None:
                         a["hit"] += 1
-                        a["gap"].append((sell / ex["stop"] - 1) * 100)   # 정리선보다 얼마나 낮게 팔렸나 (갭 하락)
+                        a["gap"].append((stop_result["fixed_fill"] / ex["stop"] - 1) * 100)
 
     def summ(a, kind):
         s = summarize_returns(a[kind], a[kind + "_x"])

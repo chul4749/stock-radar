@@ -766,3 +766,11 @@ div.xexp { padding: 8px 10px; border-radius: 8px; background: var(--neutral-bg);
 .krus { font-size: 13px; margin: 4px 0 8px; }
 .krus p { margin: 0; }
 .macgrid .mac:has(details[open]) { grid-column: 1 / -1; }   /* 뜻·상징을 펼치면 칸을 한 줄 전체로 */
+
+/* 매도 가설 비교: 모바일에서 라벨과 선택값을 같은 칸으로. */
+.exit-research-selects { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0 0 12px; }
+.exit-research-selects label { font-size:12px; color:var(--sub); min-width:0; }
+.exit-research-selects select { display:block; margin-top:4px; width:100%; padding:8px 6px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:7px; font:inherit; font-size:14px; }
+.exit-research-table { table-layout:fixed; width:100%; }
+.exit-research-table th,.exit-research-table td { overflow-wrap:anywhere; }
+.exit-research-table th:first-child { width:30%; }

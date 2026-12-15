@@ -6,10 +6,6 @@ const CROSS_COLOR = "#4aced0";
 const RECOVERY_COLOR = "#f6bf72";
 const BAND_EXPANSION_MIN = 5;
 const SIGNAL_VOLUME_MIN = 1.5;
-const WAVE_RULES = {
-  pivotBasis: "extremes", retracementMin: 0.236, retracementMax: 0.786, trendDays: 0,
-  pivotConfirmDays: 2, initialRise: 0.10, riseDays: 5, pullbackDays: 3, breakoutLookback: 60, volumeMin: 1.5,
-};
 const WAVE_EXIT = { firstTrim: 0.5, trail: 0.05, horizon: 20, extensions: [1.618, 2.618] };
 const isoDay = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 let liveDiscoveryChart;
@@ -246,79 +242,38 @@ function fillGoldenCrossSummary(root, facts) {
   panel.hidden = false;
 }
 
-function thirdWaveCandidates(rows, bands, rules = WAVE_RULES) {
-  const { pivotConfirmDays: confirmationDays, breakoutLookback, trendDays } = rules;
-  const highKey = rules.pivotBasis === "close" ? "close" : "high";
-  const lowKey = rules.pivotBasis === "close" ? "close" : "low";
-  const trendByDay = new Map(trendDays ? averageSeries(rows, trendDays).map(({ time, value }) => [time, value]) : []);
-  const waves = [], pivots = [];
-  let segmentStart = 0;
-  for (let index = 0; index < rows.length; index++) {
+// 동일한 Python 검증 엔진이 생산한 확정 이벤트만 사용한다.
+function publishedWaveCandidates(rows, bands, catalog, code, bundle, date) {
+  if (!catalog || !bundle || catalog.date !== bundle.date || date < catalog.from || date > catalog.date) return [];
+  const position = new Map(rows.map((row, i) => [row.time.replaceAll("-", ""), i]));
+  const result = [];
+  for (const e of catalog.events?.[code] || []) {
+    if (e.date > date) continue;
+    const index = position.get(e.date);
     const bar = rows[index];
-    if (![bar.high, bar.low, bar.close].every(value => Number.isFinite(value) && value > 0)) {
-      pivots.length = 0;
-      segmentStart = index + 1;
-      continue;
-    }
-    if (index - 2 * confirmationDays < segmentStart) continue;
-    const center = index - confirmationDays;
-    const before = rows.slice(center - confirmationDays, center);
-    const after = rows.slice(center + 1, index + 1);
-    const pivot = rows[center];
-    const isHigh = before.every(row => row[highKey] <= pivot[highKey]) && after.every(row => row[highKey] < pivot[highKey]);
-    const isLow = before.every(row => row[lowKey] >= pivot[lowKey]) && after.every(row => row[lowKey] > pivot[lowKey]);
-    if (isHigh !== isLow) {
-      const type = isHigh ? "high" : "low";
-      const price = pivot[isHigh ? highKey : lowKey];
-      const last = pivots.at(-1);
-      if (last?.type !== type) pivots.push({ index: center, type, price });
-      else if (isHigh ? price >= last.price : price <= last.price) {
-        pivots[pivots.length - 1] = { index: center, type, price };
-      }
-    }
-
-    const [start, peak, pullback] = pivots.slice(-3);
-    if (!pullback || pullback.type !== "low" || bar.close <= peak.price) continue;
-    const rise = peak.price - start.price;
-    if (rise / start.price < rules.initialRise || peak.index - start.index < rules.riseDays || pullback.index - peak.index < rules.pullbackDays) continue;
-    const retracement = (peak.price - pullback.price) / rise;
-    if (retracement < rules.retracementMin || retracement > rules.retracementMax || pullback.price <= start.price) continue;
-    if (index - segmentStart < breakoutLookback) continue;
-    const majorHigh = breakoutLookback ? Math.max(...rows.slice(index - breakoutLookback, index).map(row => row.high)) : peak.price;
-    const trend = trendByDay.get(bar.time);
-    const earlierTrend = trendByDay.get(rows[index - 10]?.time);
-    if (!(bar.close > majorHigh) || (trendDays && !(bar.close > trend && trend > earlierTrend))) continue;
-    const compare = eventDayComparison(rows, bands, index);
-    if (compare.ratio == null || compare.ratio < rules.volumeMin) continue;
-    // 이 눌림 저점이 깨졌거나 같은 파동을 이미 표시했다면 다시 찍지 않는다.
-    if (rows.slice(pullback.index + 1, index + 1).some(row => row[lowKey] < pullback.price)
-        || waves.at(-1)?.pullbackIndex === pullback.index) continue;
-
-    const pivotText = point => {
-      const day = rows[point.index].time.slice(5).replace("-", ".");
-      return `${day} · ${num(point.price)}원`;
-    };
-    waves.push({
-      date: bar.time.replaceAll("-", ""), type: "wave", badge: "관찰용",
-      title: `3파 관찰 · ${breakoutLookback ? `${breakoutLookback}일 고점` : "첫 상승 고점"} 돌파`,
-      pullbackIndex: pullback.index,
-      firstRise: rise,
-      secondLow: pullback.price,
-      breakoutPrice: majorHigh,
-      summary: `상승 후 눌림을 거친 종가가 ${breakoutLookback ? `직전 ${breakoutLookback}거래일 최고가를` : "첫 상승 고점을"} 넘었습니다.`,
-      facts: [
-        ["첫 상승 시작점", pivotText(start)],
-        ["첫 상승 고점", pivotText(peak)],
-        ["눌림 저점", `${pivotText(pullback)} · 상승폭의 ${num(retracement * 100, 1)}% 되돌림`],
-        ["돌파 기준 → 종가", `${num(majorHigh)}원 → ${num(bar.close)}원`],
-        ["파동 무효화", `첫 상승 시작가 ${num(start.price)}원 하회`],
-        ...(trendDays ? [[`${trendDays}일선`, `${num(earlierTrend)}원 → ${num(trend)}원 · 10거래일 전 대비`]] : []),
-        ...compare.facts,
-      ],
-      reading: { title: "보유자 관찰용", detail: `고가·저가로 파동을 잡고 종가로 돌파를 확인합니다. 눌림 폭은 ${num(rules.retracementMin * 100, 1)}~${num(rules.retracementMax * 100, 1)}%, 거래량은 직전 21거래일 평균의 ${num(rules.volumeMin, 1)}배 이상입니다.` },
+    if (!bar || bar.closeOnly || !Number.isFinite(bar.close)) continue;
+    const rise = e.peak[1] - e.start[1], retracement = (e.peak[1]-e.pullback[1])/rise;
+    const pivotText = ([d, price]) => `${d.slice(4,6)}.${d.slice(6)} · ${num(price)}원`;
+    const compare = eventDayComparison(rows, bands, index, e.ratio);
+    result.push({
+      date: e.date, type: "wave", badge: "관찰용", title: "3파 관찰 · 60일 고점 돌파",
+      pullbackIndex: position.get(e.pullback[0]), firstRise: rise, secondLow: e.pullback[1], breakoutPrice: e.breakout,
+      summary: "상승 후 눌림을 거친 종가가 직전 60거래일 최고가를 넘었습니다.",
+      facts: [["첫 상승 시작점", pivotText(e.start)], ["첫 상승 고점", pivotText(e.peak)],
+        ["눌림 저점", `${pivotText(e.pullback)} · 상승폭의 ${num(retracement*100,1)}% 되돌림`],
+        ["돌파 기준 → 종가", `${num(e.breakout)}원 → ${num(bar.close)}원`],
+        ["파동 무효화", `첫 상승 시작가 ${num(e.start[1])}원 하회`], ...compare.facts],
+      reading: {title: "보유자 관찰용 · 검증 가설", detail: "고가·저가 변곡점은 2거래일 뒤 확정. 눌림 23.6~78.6%, 거래량 직전 21일 평균 1.5배 이상. 성적표와 동일한 신호이며 매도 규칙 확정이 아닙니다."}
     });
   }
-  return waves;
+  return result;
+}
+
+function publishedWaveData() {
+  const key = "wave-events";
+  return (shardCache[key] ||= fetch("data/wave-events.json", {cache:"no-cache"})
+    .then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(r => { if (!r) delete shardCache[key]; return r; }));
 }
 
 function waveExitPlan(rows, wave, settings = WAVE_EXIT) {
@@ -333,7 +288,7 @@ function waveExitPlan(rows, wave, settings = WAVE_EXIT) {
   let previous = peak;
   for (let index = start; index < rows.length && index - start <= settings.horizon; index++) {
     const { close, time } = rows[index];
-    if (!Number.isFinite(close) || close <= 0 || Math.abs(close / previous - 1) > 0.305) {
+    if (rows[index].waveBreak || !Number.isFinite(close) || close <= 0 || Math.abs(close / previous - 1) > 0.305) {
       status = "unverified";
       break;
     }
@@ -371,7 +326,7 @@ function fillWaveExitPanel(root, plan) {
       <h4>3파 보유자 익절 참고 <time datetime="${isoDay(date)}">${ymd(date)} 감지</time></h4>
       <button type="button" data-wave-lines aria-pressed="false" hidden>차트에 가격선 표시</button>
     </div>
-    <p><strong>분할 정리 참고</strong> · 감지 다음 시가에 ${trim}% 정리</p>
+    <p><strong>검증 중인 가설</strong> · 감지 다음 시가에 ${trim}% 정리 참고 (기본 전략 변경 아님)</p>
     <dl class="discovery-wave-exit-values">
       <div>
         <dt>잔량 보호선</dt><dd>${num(last.trail)}원</dd>
@@ -775,8 +730,8 @@ function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
 }
 
 async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
-  const [bundle, catalog, scan] = await Promise.all([
-    discoveryChartData(shardOf(code)), discoveryChartData("disclosures"), fetchDiscovery(date),
+  const [bundle, catalog, scan, waveCatalog] = await Promise.all([
+    discoveryChartData(shardOf(code)), discoveryChartData("disclosures"), fetchDiscovery(date), publishedWaveData(),
   ]);
   const discovery = { date, signals: (scan?.items || []).filter(row => row.code === code) };
   if (!root.isConnected || !$("#detail").open) return;
@@ -790,7 +745,9 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   fillGoldenCrossSummary(root, crossFacts);
 
   const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const waves = thirdWaveCandidates(rows, bands);
+  const breakDays = new Set(waveCatalog?.breaks?.[code] || []);
+  rows.forEach(row => { row.waveBreak = breakDays.has(row.time.replaceAll("-", "")); });
+  const waves = publishedWaveCandidates(rows, bands, waveCatalog, code, bundle, date);
   const exitPlans = waves.map(wave => {
     const plan = waveExitPlan(rows, wave);
     if (plan) {
@@ -815,7 +772,8 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   const priceStatus = !bundle ? " · 일봉·거래량을 불러오지 못했습니다" : candleCount
     ? ` · 일봉 ${candleCount}거래일${incomplete ? " · 일부 날짜는 종가만 표시" : ""}` : " · 종가만 확인됨";
   status.textContent = `${ymd(lastDay)} 마감${priceStatus}` +
-    (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
+    (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.") +
+    (waveCatalog?.date === bundle?.date && waveCatalog ? "" : " · 검증된 3파 자료 없음");
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);
     if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, byDate, exitPlan);

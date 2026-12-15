@@ -1704,6 +1704,7 @@ function renderScore() {
     ${scoreCheckTable(sc.score_check)}
     ${periodBlock(sc.extra)}
     ${stopTable(sc.stops)}
+    ${exitResearchBlock(sc)}
     ${scopeBlock(sc.extra)}
     ${rsScoreBlock(sc.extra)}
     ${multBlock(sc.extra)}
@@ -1789,6 +1790,61 @@ function volBlock(ex) {
     <p class="hint">👉 ${CMP_TXT[m.verdict]}. 출렁임이 크면 크게 벌 수도, 크게 잃을 수도 있어요 — 평균만 말고 '나쁜 10%'도 같이 보세요. 이 결과로 필터를 바로 바꾸진 않고, 구간마다 30번 넘게 쌓이면 '너무 조용한 종목 빼기' 같은 하한선을 따로 검증해요.</p>`;
 }
 
+// 동일 후보의 매도 가설: 실제 기록을 기본, 표본/발동수가 적으면 채택하지 않음.
+let exitResearchSelection = { origin: "live", group: "swing", horizon: "20", metric: "avg" };
+document.addEventListener("change", e => {
+  const key = e.target.dataset?.exitResearch;
+  if (!key || !(key in exitResearchSelection)) return;
+  exitResearchSelection[key] = e.target.value;
+  const root = $("#exit-research");
+  if (root) root.outerHTML = exitResearchBlock(state.score);
+});
+function exitResearchBlock(sc) {
+  const r = sc.exit_research;
+  if (!r) return sc.exit_research_error ? `<h3 class="sub">매도 전략 비교</h3><p class="hint">${esc(sc.exit_research_error)}</p>` : "";
+  const { origin, group, horizon, metric } = exitResearchSelection;
+  const origins = [["live", "실제 기록"], ["recalc", "사후 재계산"], ["unknown", "출처 불명"], ["all", "전체 (혼합)"]];
+  const regimeLabels = { up: "상승장", down: "하락장", flat: "횡보·전환", range: "횡보·전환", panic: "공포장", unknown: "장세 불명" };
+  for (const k of Object.keys(r.results).filter(k => k.startsWith("live:"))) {
+    origins.push([k, "실제 · " + (regimeLabels[k.split(":")[1]] || k.split(":")[1])]);
+  }
+  const groups = [["swing", "스윙"], ["scalp", "단타"], ["value", "저평가"]];
+  const metrics = [["avg", "실제 수익률"], ["excess", "지수 대비 초과"], ["vs_stop", "정리선 대비 차이"], ["low10", "하위 10% 평균"], ["dd", "평균 최대 낙폭"], ["giveback", "최고 수익 반납폭"], ["active_vs_stop", "발동 거래의 정리선 대비"], ["after_trim", "분할 매도 후 추가 상승"], ["cost05", "비용 0.5% 적용"], ["cost10", "비용 1.0% 적용"]];
+  const choice = (key, label, options) => `<label>${label}<select data-exit-research="${key}">${options.map(([v,t]) => `<option value="${esc(v)}"${exitResearchSelection[key] === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  const data = r.results[origin]?.[group]?.[horizon];
+  const n = data?.stop?.n || 0;
+  const benchN = data?.stop?.bench_n || 0;
+  const metricValue = s => metric === "cost05" ? s.avg - (0.5 - r.cost) : metric === "cost10" ? s.avg - (1.0 - r.cost) : s[metric];
+  const val = (s, k) => s[k] == null ? "–" : signed(s[k], 1, "%");
+  const metricLabel = metrics.find(([k]) => k === metric)?.[1];
+  const values = data ? Object.entries(r.strategies).filter(([k]) => data[k]).map(([k,label]) => {
+    const s = data[k];
+    return {label, v: metric === "dd" || metric === "giveback" ? -s[metric] : metricValue(s),
+      base: k === "stop", sub: k === "hold" || k === "stop" ? `${s.n}건` :
+      `감지 ${s.signals}건 · 성과 달라짐 ${s.changed}건${s.signals < 30 ? " · 근거 부족" : ""}`};
+  }) : [];
+  const counts = data ? Object.entries(r.strategies).filter(([k]) => data[k]).map(([k,label]) => {
+    const s = data[k];
+    return `<tr><th>${esc(label)}</th><td>${val(s,"avg")}<br><small>정리선 대비 ${val(s,"vs_stop")}</small></td><td>${val(s,"low10")}<br><small>낙폭 ${num(s.dd,1)}%</small></td><td>${s.signals}/${s.wave_fills}<br><small>추적 ${s.trail_fills} · 확장 ${s.fib1}/${s.fib2}</small></td></tr>`;
+  }).join("") : "";
+  const headline = !n ? "완료된 거래가 아직 없습니다." : n < 30 ? "거래 자체가 30건 미만 — 아직 판단하기 이릅니다." :
+    `신규 감지 ${data.new.signals}건 / ${n}건${data.new.signals < 30 ? " — 발동 표본 부족, 신규 규칙 채택 보류" : " — 관찰 결과, 규칙 자동 교체 없음"}`;
+  const excluded = r.excluded || {};
+  return `<section id="exit-research"><h3 class="sub">매도 전략 검증 <small>${ymd(r.date)} 기준 · ${Object.keys(r.strategies).length}가지</small></h3>
+    <div class="tile wide">
+      <div class="exit-research-selects">${choice("origin","기록",origins)}${choice("group","후보",groups)}${choice("horizon","보유 기간",[["5","5거래일"],["20","20거래일"]])}${choice("metric","비교 지표",metrics)}</div>
+      ${take(headline)}
+      ${n ? `<div class="chart-cap">${esc(metricLabel)} · 동일 ${n}건 / ${data.stop.days}일 · 비용 ${r.cost}%${benchN < n && metric === "excess" ? ` · 지수 확보 ${benchN}건만` : ""}</div>
+        ${values.some(x=>x.v!=null) ? divBars(values,{vs:metric === "dd" || metric === "giveback" ? "낙폭(0에 가까울수록 적음)" : "거래 수익률",axis:["불리","유리"]}) : '<p class="hint">이 지표를 계산할 수 있는 거래가 없습니다. 다른 지표를 선택하세요.</p>'}
+        ${asTable(`<table class="score exit-research-table"><thead><tr><th>전략</th><th>평균</th><th>하위10%</th><th>감지/절반·부분 체결</th></tr></thead><tbody>${counts}</tbody></table>`)}` : ""}
+      <details class="rules"><summary>계산 기준·제외 기록</summary>
+        <p>모두 같은 후보·진입일·만기와 기존 고정 정리선을 사용(단순 보유 제외). 신규 3파는 차트와 같은 수집기 신호입니다. 종가로 확인하고 다음 유효 시가에 매도, 만기 종가 청산. 확장가도 종가 도달 뒤 체결. ATR 보호선은 고점 종가 − ATR14×2이며 내려가지 않아요.</p>
+        <p>실제 기록/재계산은 분리. 같은 탭·종목의 기간 중복은 기록 구분별로 제거(전체 표본 기준 ${excluded.duplicate || 0}건), 기간 미완료(${excluded.not_mature || 0}건), 가격 단절(${excluded.price_break || 0}건), 기타 자료·정리선 부족(${["no_price","no_history","price_mismatch","no_stop","warmup"].reduce((a,k)=>a+(excluded[k]||0),0)}건). 차트 캐시에 없는 종목은 제외되어 생존 편향 가능. 제외 건수는 5일·20일 합계.</p>
+        <p>낙폭은 현금+잔량의 종가 및 실제 체결 시가 기준(계좌 전체 아님). 최고 수익 반납폭은 만기까지 단순 보유 시 최고 종가 수익과 실현 수익의 차이. 매도 후 추가 상승은 첫 부분 체결가 대비 만기까지 최고 종가의 상승폭. 발동 거래 비교는 각각의 발동 표본이 달라 전체 성과와 함께 확인. 거래 비용은 왕복 ${r.cost}%p 고정(0.5%·1.0%는 비용만 바꾼 민감도), 슬리피지·거래 불가·세금 차이는 별도 미반영. 소표본 과최적화 방지를 위해 기본 전략은 자동 변경하지 않습니다.</p>
+      </details>
+    </div></section>`;
+}
+
 // 정리 기준을 지켰다면: 그냥 들고 있기 vs 정리선 아래 마감 → 다음 날 아침 첫 가격에 팔고 현금 (5일, 같은 날 사서 같은 날까지)
 // 정리선 + '3파처럼 보이면 절반 정리' (20일): 들고 있기 / 정리선만 / 정리선 + 3파 절반
 function w3StopChart(st) {
@@ -1796,7 +1852,7 @@ function w3StopChart(st) {
   if (!gs.length) return "";
   const best = gs.map((g) => { const a = st[g]["20"]; return a.hold.n >= 30 && a.w3.excess != null && a.stop.excess != null ? [g, a.w3.excess - a.stop.excess] : null; }).filter(Boolean);
   const tk = best.length ? best.map(([g, d]) => `${TAB_NAME[g]}: 3파에서 절반 정리를 더했더니 정리선만 지킬 때보다 ${signed(d, 1, "%")}${Math.abs(d) < 0.5 ? " (거의 차이 없음)" : ""}`).join(" · ") : "아직 기록이 30번이 안 돼 판단하기 일러요.";
-  return `<h3 class="sub">정리선 + 3파에서 절반 정리 <small>20일, 우리 후보 실제 기록</small>${infoBtn("wave3")}</h3>${take(tk)}
+  return `<h3 class="sub">정리선 + 3파에서 절반 정리 <small>20일, 실제·재계산 혼합</small>${infoBtn("wave3")}</h3>${take(tk)}
     <div class="tile wide"><div class="chart-cap">${kindTag(true)}20일 동안: 그냥 들고 있기 / 정리선만 지키기 / 정리선 + 들고 있는 동안 3파처럼 보이면 다음 날 아침 절반 팔기</div>
     ${colBars(gs.map((g) => { const a = st[g]["20"]; return { label: TAB_NAME[g], sub: `${a.hold.n < 30 ? "⚠ 기록 적음 · " : ""}100번 중 ${a.w3_hit}번 3파 나옴`, bars: [{ v: a.hold.excess, base: true }, { v: a.stop.excess, k: "s" }, { v: a.w3.excess, k: "w" }] }; }),
       { vs: "지수보다 더 번(덜 번) %", legend: [["들고 있기", "faint"], ["정리선만", "sub"], ["정리선 + 3파 절반", "up"]], color: (b) => b.base ? "faint" : b.k === "s" ? "sub" : "up" })}
