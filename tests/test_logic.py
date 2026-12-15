@@ -164,12 +164,12 @@ def test_scorecard_returns_and_excess():
     hist = [("d0", {"swing": [{"code": "A", "name": "가", "close": 100.0}], "scalp": [], "value": []}),
             ("d6", {"swing": [{"code": "A", "name": "가", "close": 120.0}], "scalp": [], "value": []})]
     stats, recent, feats, _, _ = logic.scorecard(hist, closes, kospi, cost=0)
-    assert stats["swing"]["1"] == {"n": 1, "avg": 10.0, "win": 100, "excess": 10.0, "low10": None}
+    assert stats["swing"]["1"] == {"n": 1, "avg": 10.0, "win": 100, "excess": 10.0, "ex_n": 1, "low10": None}
     assert stats["swing"]["5"]["avg"] == 20.0 and stats["swing"]["5"]["excess"] == 15.0
     assert "20" not in stats["swing"]
     assert recent[0]["date"] == "d6" and "r1" not in recent[0]
     streak = next(f for f in feats if f["key"] == "streak3")
-    assert streak["yes"] is None and streak["no"]["n"] == 1 and streak["no"]["avg"] == 15.0  # 코스피 +5% 대비 초과
+    assert streak["yes"] is None and streak["no"] is None  # 수급 자료 없음: 미확인으로 제외
 
 
 def test_risk_codes_and_enrich():
@@ -184,7 +184,7 @@ def test_risk_codes_and_enrich():
                      {"pension": pd.Series({"A00000": 3 * EOK}), "fratio_now": pd.Series({"A00000": 12.5}),
                       "fratio_prev": pd.Series({"A00000": 12.0})})[0]
     assert x["sector"] == "반도체" and len(x["chart"]["close"]) == 60
-    assert x["quality"]["pension_5d"] == 3.0 and x["quality"]["fratio_chg"] == 0.5 and x["quality"]["trust_5d"] == 0
+    assert x["quality"]["pension_5d"] == 3.0 and x["quality"]["fratio_chg"] == 0.5 and x["quality"]["trust_5d"] is None
 
 
 def test_sector_flows_groups_and_sorts():
