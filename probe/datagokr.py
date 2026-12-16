@@ -1,19 +1,20 @@
-"""공공데이터포털 '금융위원회_금융투자협회종합통계정보'(15094809)에 반대매매·미수금·신용공여가 있나 — 상세 화면 글자에서 찾기."""
+"""공공데이터포털 '금융위원회_금융투자협회종합통계정보'(15094809): 증시자금추이(반대매매·미수금)·신용공여잔고추이 주소와 항목.
+
+2026-12-16 확인: 증시자금추이 응답에 brkTrdUcolMny(위탁매매 미수금)·brkTrdUcolMnyVsOppsTrdAmt(반대매매)·ucolMnyVsOppsTrdRlImpt(비중 %).
+이용허락 제한 없음·무료. 서비스 키(공공데이터포털 활용 신청) 필요.
+"""
+import json
 import re
 
 import requests
 
 UA = {"User-Agent": "Mozilla/5.0"}
-for u in ["https://www.data.go.kr/data/15094809/openapi.do?format=md",
-          "https://www.data.go.kr/data/15094809/openapi.do"]:
-    try:
-        t = requests.get(u, headers=UA, timeout=30).text
-    except Exception as e:
-        print(u, "실패", type(e).__name__)
-        continue
-    print("\n==", u, len(t))
-    txt = re.sub(r"<[^>]+>", " ", t)
-    txt = re.sub(r"\s+", " ", txt)
-    for k in ("반대매매", "미수금", "신용공여", "예탁금", "증시자금", "get", "apis.data.go.kr", "이용허락"):
-        for m in list(re.finditer(k, txt))[:6]:
-            print(f" [{k}]", txt[max(0, m.start() - 80):m.start() + 120])
+t = requests.get("https://www.data.go.kr/data/15094809/openapi.do", headers=UA, timeout=30).text
+print("주소 후보:", sorted(set(re.findall(r"https?://apis\.data\.go\.kr/[A-Za-z0-9_/]+", t)))[:20])
+print("오퍼레이션 후보:", sorted(set(re.findall(r'"/(get[A-Za-z0-9_]+)"', t)))[:30])
+for m in re.finditer(r'"(/get[A-Za-z0-9_]+)"\s*:', t):
+    print(" path", m.group(1))
+# 응답 항목 이름(증시자금·신용공여 관련)
+for k in re.findall(r'"([a-zA-Z0-9]+)":\{"type":"[a-z]+","description":"([^"]+)"', t):
+    if any(w in k[1] for w in ("반대매매", "미수금", "신용", "융자", "예탁금", "기준일자", "코스피", "코스닥", "유가증권")):
+        print(" 항목", k)
