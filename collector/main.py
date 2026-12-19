@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from . import discovery_chart, etf, exit_research, logic, reindex, sources
+from . import discovery_chart, etf, exit_research, logic, reindex, sources, validation
 from .util import EOK, KST, log
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,8 +96,9 @@ def main(argv):
     log(f"  {len(used_days)}일, {time.time() - t:.0f}초, 가격 끊긴 종목 {int(breaks.any().sum())}개")
     # 종목이 속한 시장 지수 (상대강도·성적표 비교 기준): 같은 영업일 index 로 맞춘다
     bench = {}
+    bench_from = (datetime.strptime(base, "%Y%m%d") - timedelta(days=420)).strftime("%Y%m%d")
     for mk, ticker in (("KOSPI", "1001"), ("KOSDAQ", "2001")):
-        oc = safe(f"{mk} 시가·종가", lambda: sources.index_open_close(ticker, used_days[0], base), errors)
+        oc = safe(f"{mk} 시가·종가", lambda: sources.index_open_close(ticker, bench_from, base), errors)
         if oc is not None:
             bench[mk] = oc
 
@@ -107,7 +108,7 @@ def main(argv):
 
     # 200일 이동평균용 긴 종가 기록: data-cache 의 hist/ 에 쌓아 두고 모자란 날만 받는다 (처음 한 번만 오래 걸림)
     t = step("긴 종가 기록 (200일선)")
-    long_closes, long_breaks, long_values = safe("긴 종가 기록", lambda: long_history(base, closes, chg, values), errors) or (None, None, None)
+    long_closes, long_breaks, long_values, long_opens = safe("긴 시세 기록", lambda: long_history(base, closes, chg, values, opens=opens), errors) or (None, None, None, None)
     log(f"  {0 if long_closes is None else len(long_closes)}일, {time.time() - t:.0f}초")
 
     t = step("종목별 수급")
@@ -187,7 +188,7 @@ def main(argv):
     base_dt = datetime.strptime(base, "%Y%m%d").replace(tzinfo=KST)
     prev_close = datetime.strptime(used_days[-2], "%Y%m%d").replace(hour=15, minute=30, tzinfo=KST)
     since_3d = datetime.strptime(used_days[-3], "%Y%m%d").replace(tzinfo=KST)
-    until = base_dt.replace(hour=23, minute=59)
+    until = min(base_dt.replace(hour=23, minute=59), datetime.now(KST))
     news_today = logic.attach_news(all_items, matcher, prev_close, until)
     news_3d = logic.attach_news(all_items, matcher, since_3d, until)
     log(f"  기사 걸린 종목: 오늘 {len(news_today)} · 3일 {len(news_3d)}")
@@ -400,6 +401,9 @@ def main(argv):
     kofia_from = (datetime.strptime(base, "%Y%m%d") - timedelta(days=400)).strftime("%Y%m%d")
     loans = safe("신용잔고", lambda: sources.kofia("STATSCU0100000070BO", kofia_from, base), errors)
     funds = safe("반대매매", lambda: sources.kofia("STATSCU0100000060BO", kofia_from, base), errors)
+    # 공표는 T+1: 같은 기준일 값이 과거 재계산에 섞이지 않도록 두 출처 모두 제한
+    loans = [r for r in loans or [] if r["TMPV1"] < base] or None
+    funds = [r for r in funds or [] if r["TMPV1"] < base] or None
     loan_src = "kofia"
     if not loans:   # FreeSIS가 해외(GitHub Actions) 접속을 막을 때가 있음(2026-11-27~) → 신용잔고만 네이버로
         loans = safe("신용잔고(네이버)", lambda: sources.naver_credit(kofia_from), errors)
@@ -512,11 +516,14 @@ def main(argv):
                              "atr": (x.get("risk") or {}).get("atr"),
                              "srs20": (((x.get("rs") or {}).get("sector") or {}).get("r20") or {}).get("diff")} for x in items}
         pools[g] = logic.pool_record(g, items, extra)
+        for row in pools[g]:
+            row["shadow_ver"] = validation.SHADOW_VERSION
+            row["shadow"] = validation.shadow_score(g, row)
     made = datetime.now(KST)
     origin = "recalc" if backfill else logic.record_origin(base, made)
     changes = build_changes(base, used_days, groups_now, pools, idx, closes, breaks)
     record = {"origin": origin, "strategy_ver": logic.strategy_ver(), "strategy": logic.STRATEGY,
-              "data_asof": {"price": f"{base} 15:30 마감", "flows": last5[-1], "news_until": made.isoformat(timespec="minutes"),
+              "data_asof": {"price": f"{base} 15:30 마감", "flows": last5[-1], "news_until": until.isoformat(timespec="minutes"), "dart_time": "날짜만 제공되는 공시는 시각 추정",
                             "dart": None if dart_failed else base, "profile": made.strftime("%Y%m%d") if live_now else None,
                             "reports": (reports or {}).get("updated"), "search": made.strftime("%Y%m%d") if search_top else None}}
 
@@ -584,19 +591,21 @@ def main(argv):
     kospi = safe("코스피 기간", lambda: sources.index_history("1001", used_days[0], base), errors)
     if kospi is not None:
         kospi.index = [d.strftime("%Y%m%d") for d in kospi.index]
-        build_scorecard(base, dates, closes, opens, lows, kospi, kospi_long, reports, bench, breaks, out["generated_at"], highs, w3_state)
+    build_scorecard(base, dates, closes, opens, lows, kospi, kospi_long, reports, bench, breaks, out["generated_at"], highs, w3_state, long_prices=(long_closes, long_opens, long_breaks))
     return 0
 
 
-def build_scorecard(base, dates, closes, opens, lows, kospi, kospi_long, reports, bench, breaks, generated_at, highs=None, w3_state=None):
+def build_scorecard(base, dates, closes, opens, lows, kospi, kospi_long, reports, bench, breaks, generated_at, highs=None, w3_state=None, long_prices=None):
     """기록 파일 전체로 성적표(scorecard.json)를 만든다. 후보는 실제 기록(live/)이 있으면 그것을 쓴다."""
     history, regimes, backfill_dates, signal_levels, theme_recs, mover_recs = [], {}, [], {}, [], {}
-    origins, rest, pool_dates, versions = {}, [], [], {}
+    origins, full_history, versions, regime_sources = {}, [], {}, {}
     pos = {d: i for i, d in enumerate(closes.index)}
     # 장세는 그날 저장된 시장 온도 + 그날까지의 코스피로 다시 판정 (예전 기록에도 같은 규칙 적용)
     long_vals = kospi_long if kospi_long is not None else None
     long_days = [d.strftime("%Y%m%d") for d in long_vals.index] if long_vals is not None else []
     for d in dates:
+        if d > base:
+            continue
         with open(os.path.join(DATA, f"{d}.json"), encoding="utf-8") as f:
             rec = json.load(f)
         # 후보는 실제 기록(live/)이 있으면 그것으로 (날짜 파일은 나중에 다시 계산돼 바뀌었을 수 있음)
@@ -625,63 +634,108 @@ def build_scorecard(base, dates, closes, opens, lows, kospi, kospi_long, reports
                     px = closes[c].iloc[i0]
                     if atr and px == px and px > 0:
                         x["atr_pct"] = logic.r1(atr / px * 100)
-        # 전체 최소 기록이 있는 날: 11위 밑 후보도 성적을 따로 잰다 (화면 상위 10개 vs 조건 통과 전체)
-        if flt.get("pools"):
-            pool_dates.append(d)
-            top_codes = {g: {x["code"] for x in groups[g]} for g in groups}
-            rest.append((d, {f"{g}_rest": [{"code": r["c"], "name": r["n"], "close": r["p"], "market": r.get("m"), "r": r["r"],
-                                            "mul": r.get("mul"), "rs": {"r20": {"diff": r.get("rs20")}},
-                                            "atr_pct": logic.r1(r["atr"] / r["p"] * 100) if r.get("atr") and r.get("p") else None}
-                                           for r in flt["pools"].get(g) or [] if r["c"] not in top_codes.get(g, set())]
-                             for g in ("swing", "scalp", "value")}))
+        # 전체 목록은 실제 저장 순위·점수 포함, 동일 탭으로 유지해 순위 경계 중복 제거
+        full = validation.pool_groups(flt)
+        if full:
+            full_history.append((d, full))
         # 운용사 여러 곳(2곳 이상)이 20일 동안 같이 산 종목도 같은 방식으로 성적을 본다
-        picks = ((live.get("managers") or {}).get("picks") if origins[d] == "live" else None) or (rec.get("managers") or {}).get("picks")
+        picks = (live.get("managers") or {}).get("picks")
         if picks:
             groups["mgr"] = picks
         # 리포트 기록은 150일 치가 있으니, 리포트를 저장하기 전 날짜의 후보에도 그날 기준으로 다시 붙여 조건별 성적에 쓴다
         for x in (y for items in groups.values() for y in items):
-            if x.get("reports") is None and reports:
+            if origins[d] != "live" and x.get("reports") is None and reports:
                 x["reports"] = logic.report_attention(x["code"], reports, d)
         history.append((d, groups))
         theme_recs.append((d, rec.get("themes")))
-        if d in long_days:
+        saved_regime = (live.get("temperature") or {}).get("regime") or {}
+        if saved_regime.get("key"):
+            regimes[d] = saved_regime["key"]
+            regime_sources[d] = "snapshot" if origins[d] == "live" else "recalc"
+        elif d in long_days:
             upto = [float(v) for v in long_vals.values[:long_days.index(d) + 1]]
             rg = logic.market_regime(upto, rec.get("temperature") or {})
             if rg:
                 regimes[d] = rg["key"]
+                regime_sources[d] = "reconstructed"
         for m in (rec.get("replay") or {}).get("movers") or []:
             mover_recs[(m["code"], m["surge"])] = m   # 같은 급등은 여러 날 나와도 한 번 (가장 나중 기록)
-        sig = (rec.get("temperature") or {}).get("signals")
+        sig = (live.get("temperature") or {}).get("signals")
         if sig:
             signal_levels[d] = sig["level"]
     # 다음 날 시가에 사서 종목이 속한 시장 지수와 비교 (코스닥 종목은 코스닥 지수). bench 는 위에서 받음
-    entries = []
-    stats, recent, features, by_regime, score_check = logic.scorecard(
-        history, closes, kospi, regimes, opens=opens, bench=bench or None, breaks=breaks, origins=origins, entries_out=entries)
-    if rest:
-        logic.scorecard(rest, closes, kospi, opens=opens, bench=bench or None, breaks=breaks, origins=origins, entries_out=entries)
-    stops = logic.stop_scorecard(history, closes, lows, opens=opens, bench=bench or None, index_closes=kospi, breaks=breaks, w3=w3_state)
-    extra = logic.scorecard_extra(entries, pool_dates)
+    def evaluate(h, out, horizons=logic.HORIZONS, reg=None, long=False):
+        c, o, b = long_prices if long and long_prices and all(v is not None for v in long_prices) else (closes, opens, breaks)
+        return logic.scorecard(h, c, kospi, reg, opens=o, bench=bench or None, breaks=b,
+                               origins=origins, entries_out=out, strict=True, horizons=horizons)
+    entries, live_entries, full_entries, top_pool_entries = [], [], [], []
+    stats, recent, _, by_regime, _ = evaluate(history, entries, reg=regimes)
+    live_history = [(d, gs) for d, gs in history if origins[d] == "live"]
+    snapshot_regimes = {d: rg for d, rg in regimes.items() if regime_sources.get(d) == "snapshot"}
+    live_stats, _, _, live_by_regime, score_check = evaluate(live_history, live_entries, reg=snapshot_regimes)
+    features = []
+    for g in validation.GROUPS:
+        horizon = {"scalp": 1, "swing": 5, "value": 20}[g]
+        fs = logic.feature_stats(live_entries, horizon=horizon, groups=(g,),
+                                 features=logic.VALUE_FEATURES if g == "value" else logic.FEATURES)
+        features.extend([{**f, "who": g} for f in fs])
+    # 같은 전체 기록 날짜, 서로 독립적인 두 가상 선정군으로 각각 중복 제거.
+    # 전체는 상위/하위 경계를 넘는 동일 종목도 하나의 보유 구간으로 계산한다.
+    research_horizons = tuple(sorted({n for ns in validation.HORIZONS.values() for n in ns}))
+    evaluate(full_history, full_entries, research_horizons, long=True)
+    evaluate([(d, {g: xs[:10] for g, xs in gs.items()}) for d, gs in full_history], top_pool_entries, long=True)
+    stops = logic.stop_scorecard(history, closes, lows, opens=opens, bench=bench or None, index_closes=kospi, breaks=breaks, w3=w3_state, strict=True)
+    extra = logic.scorecard_extra(entries)
+    # 전체 후보의 상대강도/거래량 분석은 통합 중복 제거된 자료만 사용
+    pooled = logic.scorecard_extra(full_entries)
+    for key in ("rs", "mult", "vol"):
+        extra[key] = pooled[key]
+    for row in extra["rs"].values():
+        if row["verdict"] != "few":
+            row["verdict"] = "info"
+    extra["scope"] = validation.cohort_scope(top_pool_entries, full_entries)
+    extra["live_stats"] = live_stats
+    extra["live_recent"] = sorted((e for e in live_entries if e.get("r1") is not None and 1 not in e.get("dup", [])), key=lambda e: e["date"], reverse=True)[:60]
+    extra["live_by_regime"] = live_by_regime
+    # 출처별 표는 다른 출처의 보유 구간에 가로막히지 않게 별도 계산
+    extra["by_origin"] = {}
+    for origin in ("live", "recalc", "unknown"):
+        oe = live_entries if origin == "live" else []
+        if origin != "live":
+            evaluate([(d, gs) for d, gs in history if (origins.get(d) or "unknown") == origin], oe)
+        extra["by_origin"][origin] = logic.scorecard_extra(oe)["by_origin"].get(origin, {})
+    # 공식 확정 이후 실제 기록 + 동일 전략 버전만 검증. 종목 표본의 독립성은 보장 못함.
+    period_entries = [e for e in live_entries if versions.get(e["date"]) == logic.strategy_ver()]
+    extra["periods"] = logic.scorecard_extra(period_entries)["periods"]
+    for row in extra["periods"].values():
+        row["verdict"] = "info" if row.get("eval", {}).get("verdict") in ("better", "worse", "none") else "unconfirmed"
+    extra["shadow"] = validation.compare_shadow(full_history, full_entries, origins)
+    extra["validation_ver"] = 2
     extra["origins"] = {o: sum(1 for v in origins.values() if v == o) for o in ("live", "recalc", "unknown")}
     extra["versions"] = versions
     card = {"generated_at": generated_at, "base_date": base, "days": len(history), "stops": stops,
             "themes": logic.theme_scorecard(theme_recs),
             "movers": logic.mover_scorecard(list(mover_recs.values())),
             "horizons": list(logic.HORIZONS), "stats": stats, "recent": recent, "features": features,
-            "by_regime": by_regime, "regimes": regimes, "score_check": score_check,
+            "by_regime": by_regime, "regimes": regimes, "regime_sources": regime_sources, "score_check": score_check,
             "method": {"entry": "다음 날 시가", "bench": "종목이 속한 시장 지수", "cost": logic.COST, "dedup": True,
                        "stop": "정리선 아래 마감 → 다음 날 시가에 팔고 끝날까지 현금", "breaks": "보유 중 가격이 끊긴 거래는 뺌"},
             "extra": extra, "origins": origins,
             "backfill_dates": backfill_dates, "signal_levels": signal_levels}
     try:
-        research, waves = exit_research.build(DATA, base, history, origins, bench=bench, regimes=regimes, cost=logic.COST)
+        # Actual regime groups only use the contemporaneous saved regime.
+        research_regimes = {d: rg for d, rg in regimes.items() if origins.get(d) != "live" or d in snapshot_regimes}
+        research, waves = exit_research.build(DATA, base, history, origins, bench=bench, regimes=research_regimes, cost=logic.COST)
         exit_research.save_json(os.path.join(DATA, "wave-events.json"), waves)
         card["exit_research"] = research
     except (OSError, ValueError, KeyError) as e:
         log(f"  매도 전략 검증 보류: {e}")
         card["exit_research_error"] = "일봉 캐시 또는 기록 부족 — 다음 수집 때 재검증"
-    with open(os.path.join(DATA, "scorecard.json"), "w", encoding="utf-8") as f:
-        json.dump(card, f, ensure_ascii=False, separators=(",", ":"), default=_json_default)
+    path = os.path.join(DATA, "scorecard.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(card, f, ensure_ascii=False, separators=(",", ":"), default=_json_default, allow_nan=False)
+    os.replace(tmp, path)
     log(f"  기록 {len(history)}일, 통계 {json.dumps(stats, ensure_ascii=False)}")
     return card
 
@@ -1073,7 +1127,7 @@ HIST = os.path.join(DATA, "hist")
 HIST_DAYS = 260   # 200일 평균 + 최근 60일 추이
 
 
-def long_history(base, closes, chg, values=None):
+def long_history(base, closes, chg, values=None, opens=None):
     """최근 HIST_DAYS 영업일 전 종목 종가·등락률·거래대금 (data-cache 의 hist/ 에 보관). 이번 실행에서 받은 날은 그대로 쓰고,
     없는 날만 KRX에서 받는다. → (종가, 가격 끊긴 날, 거래대금) DataFrame"""
     days = sources.business_days(base, HIST_DAYS)
@@ -1086,6 +1140,7 @@ def long_history(base, closes, chg, values=None):
         except (OSError, ValueError):
             return None
     old_c, old_r, old_v = load("closes.csv.gz"), load("chg.csv.gz"), load("values.csv.gz")
+    old_o = load("opens.csv.gz") if opens is not None else None
     if old_v is not None:
         old_v = old_v * 1e6   # 파일은 백만 원 단위
     have_c = set(closes.index) | (set(old_c.index) if old_c is not None else set())
@@ -1105,6 +1160,8 @@ def long_history(base, closes, chg, values=None):
     cl = merge([old_c, closes, frame("종가").replace(0, float("nan")) if got else None])
     rt = merge([old_r, chg, frame("등락률") if got else None])
     va = merge([old_v, values, frame("거래대금") if got else None])
+    # 시가는 이번 82일과 다른 사유로 받는 시세부터 쌓는다. 기존 종가만 있는 날을 임의 진입가로 쓰지 않는다.
+    op = merge([old_o, opens, frame("시가") if opens is not None and got else None])
     keep = [d for d in cl.index if d >= days[0]]
     save = sorted(set(cl.index))[-(HIST_DAYS + 40):]   # 예전 기준일 재계산도 쓸 수 있게 조금 더 남김
     os.makedirs(HIST, exist_ok=True)
@@ -1113,10 +1170,15 @@ def long_history(base, closes, chg, values=None):
         rt.loc[[d for d in save if d in rt.index]].round(2).to_csv(os.path.join(HIST, "chg.csv.gz"), compression="gzip")
     if va is not None:
         (va.loc[[d for d in save if d in va.index]] / 1e6).round(0).to_csv(os.path.join(HIST, "values.csv.gz"), compression="gzip")   # 백만 원 단위로 저장
+    if op is not None:
+        op.loc[[d for d in save if d in op.index]].round(2).to_csv(os.path.join(HIST, "opens.csv.gz"), compression="gzip")
     cl = cl.loc[[d for d in keep if d <= base]]
     rt = rt.reindex(cl.index) if rt is not None else None
     va = va.reindex(index=cl.index, columns=cl.columns) if va is not None else None
-    return cl, logic.price_breaks(cl, rt), va
+    result = (cl, logic.price_breaks(cl, rt), va)
+    if opens is not None:
+        return (*result, op.reindex(index=cl.index, columns=cl.columns).replace(0, float("nan")))
+    return result
 
 
 def update_morning_log(base, bench):
@@ -1299,10 +1361,18 @@ def write_live(base, out):
            "filter": {**{g: slim(flt[g]) for g in ("scalp", "swing", "value")},
                       **{f"{g}_total": flt[f"{g}_total"] for g in ("scalp", "swing", "value")},
                       "pools": flt["pools"], "score_ver": flt["score_ver"]},
-           "managers": {"picks": (out.get("managers") or {}).get("picks")}}
+           "managers": {"picks": (out.get("managers") or {}).get("picks")},
+           "temperature": {"regime": (out.get("temperature") or {}).get("regime"),
+                           "signals": (out.get("temperature") or {}).get("signals")}}
     os.makedirs(LIVE, exist_ok=True)
-    with open(os.path.join(LIVE, f"{base}.json"), "w", encoding="utf-8") as f:
-        json.dump(rec, f, ensure_ascii=False, separators=(",", ":"), default=_json_default)
+    path = os.path.join(LIVE, f"{base}.json")
+    # 최초 실제 기록만 보존. 재실행/나중 계산으로 당시 후보를 바꾸지 않는다.
+    payload = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), default=_json_default)
+    try:
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(payload)
+    except FileExistsError:
+        log(f"  {base} 최초 실제 기록 보존")
 
 
 def load_record(d):

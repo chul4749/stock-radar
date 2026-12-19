@@ -356,7 +356,7 @@ def refresh(root, base=None):
         original = json.loads(p.read_text())
         rec = json.loads(live.read_text()) if live.exists() else original
         origins[d] = "live" if live.exists() else logic.classify_record(rec, d)
-        regimes[d] = ((original.get("temperature") or {}).get("regime") or {}).get("key","unknown")
+        regimes[d] = ((rec.get("temperature") or {}).get("regime") or {}).get("key", "unknown")
         history.append((d, rec["filter"]))
     # 공식 지수 시가가 캐시에 없으므로 오프라인 결과는 초과수익 미표시.
     result, waves = build(root, base, history, origins, regimes=regimes, cost=logic.COST)

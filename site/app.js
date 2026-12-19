@@ -1027,7 +1027,8 @@ const INV_PRODUCTS = "예: KODEX 인버스(114800, 코스피200 1배) · KODEX 2
 
 // 성적표의 장세별 기록 (5일 뒤)
 function regimeStat(key, g) {
-  const r = ((state.score || {}).by_regime || {})[key];
+  const score = state.score || {};
+  const r = (score.extra?.validation_ver === 2 ? (score.extra.live_by_regime || {}) : (score.by_regime || {}))[key];
   const x = r && r.groups[g] && r.groups[g]["5"];
   return x ? { ...x, days: r.days } : null;
 }
@@ -1035,14 +1036,14 @@ function regimeStat(key, g) {
 function regimeRecord(key, g) {
   const x = regimeStat(key, g);
   if (!x) return "이 장세 기록 아직 없음";
-  return `이 장세 기록: 5일 뒤 코스피 대비 ${signed(x.excess, 1, "%")} · 100번 중 ${x.win}번 이익 (${x.n}건, ${x.days}일)${x.days < 10 ? " — 아직 참고만" : ""}`;
+  return `이 장세 기록: 5일 뒤 소속 시장 대비 ${signed(x.excess, 1, "%p")} · 100번 중 ${x.win}번 이익 (${x.n}건, ${x.days}일)${x.days < 10 ? " — 아직 참고만" : ""}`;
 }
 
 // 규칙과 실제 기록이 반대로 나오면 알려 준다 (표본 10건 이상일 때만)
 function mismatch(grade, x) {
   if (!x || x.n < 10 || x.excess == null) return "";
-  if (grade === "good" && x.excess < 0) return "기록은 규칙과 반대: 이 장세에서 코스피보다 못했습니다.";
-  if (grade === "bad" && x.excess > 2) return "기록은 규칙과 반대: 이 장세에서 코스피보다 나았습니다.";
+  if (grade === "good" && x.excess < 0) return "기록은 규칙과 반대: 이 장세에서 소속 시장보다 못했습니다.";
+  if (grade === "bad" && x.excess > 2) return "기록은 규칙과 반대: 이 장세에서 소속 시장보다 나았습니다.";
   return "";
 }
 
@@ -1065,7 +1066,8 @@ function regimeStrip(key) {
 }
 
 function regimeTable(cur) {
-  const br = (state.score || {}).by_regime || {};
+  const score = state.score || {};
+  const br = score.extra?.validation_ver === 2 ? (score.extra.live_by_regime || {}) : (score.by_regime || {});
   const keys = ["up", "range", "down", "panic"].filter((k) => br[k]);
   if (!keys.length) return "";
   const cell = (k, g) => {
@@ -1074,7 +1076,7 @@ function regimeTable(cur) {
   };
   const rows = keys.map((k) => `<tr class="${k === cur ? "cur" : ""}"><th>${REGIME_NAME[k]} <small>${br[k].days}일</small></th>${["swing", "scalp", "value"].map((g) => cell(k, g)).join("")}</tr>`).join("");
   return `<details class="rules"><summary>장세별 성적 전체 보기</summary><table class="score rgtbl"><thead><tr><th></th><th>스윙</th><th>단타</th><th>저평가</th></tr></thead><tbody>${rows}</tbody></table>` +
-    `<p class="hint">필터에 걸린 날의 장세별로, 5일 뒤 코스피보다 얼마나 더 올랐는지(코스피보다 더 번 정도) 평균입니다. 날짜가 적으면 우연이 크게 섞입니다.</p></details>`;
+    `<p class="hint">당시 장세가 저장된 실제 기록의 경우, 5일 뒤 소속 시장 대비 초과수익 평균입니다. 예전 성적표는 혼합 기록일 수 있습니다. 날짜가 적으면 우연이 크게 섞입니다.</p></details>`;
 }
 
 function renderRegime() {
@@ -1627,27 +1629,28 @@ function card(x) {
 }
 
 // 점수가 쓸모 있는지: 같은 날·같은 탭 후보를 점수순으로 반 나눠, 위 절반과 아래 절반의 5일 뒤 성적 비교
-function scoreCheckTable(chk) {
+function scoreCheckTable(chk, verified) {
   if (!chk) return "";
+  const horizon = (g) => verified ? ({ scalp: "1", swing: "5", value: "20" })[g] : "5";
   const rows = ["swing", "scalp", "value"].filter((g) => chk[g]).map((g) => {
     const c = (h) => {
-      const x = (chk[g][h] || {})["5"];
+      const x = (chk[g][h] || {})[horizon(g)];
       return x ? `<td><b class="${cls(x.excess)}">${signed(x.excess, 1, "%p")}</b><br><small>상승 ${x.win}% · ${x.n}건</small></td>` : `<td class="na">–</td>`;
     };
-    const hi = (chk[g].hi || {})["5"], lo = (chk[g].lo || {})["5"];
+    const hi = (chk[g].hi || {})[horizon(g)], lo = (chk[g].lo || {})[horizon(g)];
     const gap = hi && lo && hi.excess != null && lo.excess != null ? hi.excess - lo.excess : null;
-    const verdict = gap == null ? "–" : Math.min(hi.n, lo.n) < 30 ? "기록 부족" : gap > 1 ? "점수 높을수록 나음" : gap < -1 ? "오히려 반대" : "차이 없음";
-    return `<tr><th>${TAB_NAME[g]}</th>${c("hi")}${c("lo")}<td><small>${verdict}</small></td></tr>`;
+    const verdict = gap == null ? "–" : Math.min(hi.n, lo.n) < 30 ? "기록 부족" : gap > 0 ? "위쪽 수치가 높음 (참고)" : gap < 0 ? "아래쪽 수치가 높음 (참고)" : "같음";
+    return `<tr><th>${TAB_NAME[g]} · ${horizon(g)}일</th>${c("hi")}${c("lo")}<td><small>${verdict}</small></td></tr>`;
   }).join("");
   const groups = ["swing", "scalp", "value"].filter((g) => chk[g]).map((g) => {
-    const hi = (chk[g].hi || {})["5"], lo = (chk[g].lo || {})["5"];
+    const hi = (chk[g].hi || {})[horizon(g)], lo = (chk[g].lo || {})[horizon(g)];
     const n = Math.min(hi ? hi.n : 0, lo ? lo.n : 0);
-    return { label: TAB_NAME[g], sub: n < 30 ? "⚠ 기록 적음" : `${num(n)}건씩`, bars: [hi && { v: hi.excess }, lo && { v: lo.excess, base: true }].filter(Boolean) };
+    return { label: TAB_NAME[g] + " · " + horizon(g) + "일", sub: n < 30 ? "⚠ 기록 적음" : `${num(n)}건씩`, bars: [hi && { v: hi.excess }, lo && { v: lo.excess, base: true }].filter(Boolean) };
   });
-  return `<h3 class="fit-h">점수가 쓸모 있나</h3><div class="tile wide"><div class="chart-cap">${kindTag(true)}탭마다 점수 높은 절반(색)이 낮은 절반(회색)보다 키가 크면 점수가 쓸모 있는 것 (5일 뒤, 지수보다 몇 % 더 벌었나)</div>
+  return `<h3 class="fit-h">점수가 쓸모 있나</h3><div class="tile wide"><div class="chart-cap">${kindTag(true)}${verified ? "실제 기록만 · 당시 저장 점수 기준" : "이전 집계 · 전체 기록 섞임"} — 점수 높은 절반(색)과 낮은 절반(회색)의 지수 대비 성적</div>
     ${colBars(groups, { vs: "지수보다 더 번(덜 번) %", legend: [["점수 위 절반", "up"], ["아래 절반", "faint"]] })}${asTable(`<table class="score">
     <thead><tr><th></th><th>점수 위 절반</th><th>아래 절반</th><th></th></tr></thead><tbody>${rows}</tbody></table>`)}</div>
-    <p class="hint">같은 날 같은 탭 후보를 점수순으로 반 나눠 비교해요. ⚠ 표시는 기록이 30건이 안 돼 아직 운일 수 있다는 뜻.</p>`;
+    <p class="hint">화면에 표시된 후보를 같은 날 비교한 참고 수치예요. 동점·중앙값은 제외하며, 건수가 많아도 같은 날 시장 움직임의 영향을 함께 받으므로 우위가 입증된 것은 아니에요.</p>`;
 }
 
 let scoreH = 5;
@@ -1666,33 +1669,34 @@ function renderScore() {
     $("#scorecard").innerHTML = `<div class="empty">아직 기록이 없습니다.</div>`;
     return;
   }
+  const displayStats = sc.extra?.validation_ver === 2 ? (sc.extra.live_stats || {}) : sc.stats;
   const hs = sc.horizons || [1, 5, 20];
-  const rows = ["swing", "scalp", "value", ...(sc.stats.mgr ? ["mgr"] : [])].map((g) => {
-    const st = sc.stats[g] || {};
+  const rows = ["swing", "scalp", "value", ...(displayStats.mgr ? ["mgr"] : [])].map((g) => {
+    const st = displayStats[g] || {};
     const cells = hs.map((h) => {
       const s = st[String(h)];
       if (!s) return `<td class="na">–</td>`;
-      return `<td><b class="${cls(s.avg)}">${signed(s.avg, 1, "%")}</b><br><small>상승 ${s.win}% · 초과 <span class="${cls(s.excess)}">${signed(s.excess, 1, "%p")}</span> · ${s.n}건</small></td>`;
+      return `<td><b class="${cls(s.avg)}">${signed(s.avg, 1, "%")}</b><br><small>상승 ${s.win}% · 초과 <span class="${cls(s.excess)}">${signed(s.excess, 1, "%p")}</span> · ${s.n}건${s.ex_n != null && s.ex_n !== s.n ? " (지수 " + s.ex_n + "건)" : ""}</small></td>`;
     }).join("");
     return `<tr><th>${TAB_NAME[g]}${g === "mgr" ? "<br><small>2곳 이상</small>" : ""}</th>${cells}</tr>`;
   }).join("");
-  const minN = Math.min(...["swing", "scalp", "value"].map((g) => ((sc.stats[g] || {})["5"] || { n: 0 }).n));
-  const warn = minN < 30 ? `<p class="hint">기록이 ${sc.days}일치뿐이라 아직 기록이 적습니다 (30건이 안 되는 칸이 있음). 지금 숫자는 우연일 수 있으니 참고만 하세요.</p>` : "";
-  const recent = (sc.recent || []).filter((e) => e.r1 != null).slice(0, 15).map((e) =>
+  const minN = Math.min(...["swing", "scalp", "value"].map((g) => ((displayStats[g] || {})["5"] || { n: 0 }).n));
+  const warn = minN < 30 ? `<p class="hint">기록이 ${sc.extra?.validation_ver === 2 ? sc.extra.origins.live : sc.days}일치뿐이라 아직 기록이 적습니다 (30건이 안 되는 칸이 있음). 지금 숫자는 우연일 수 있으니 참고만 하세요.</p>` : "";
+  const recent = (sc.extra?.validation_ver === 2 ? (sc.extra.live_recent || []) : (sc.recent || [])).filter((e) => e.r1 != null && (sc.extra?.validation_ver !== 2 || sc.origins?.[e.date] === "live")).slice(0, 15).map((e) =>
     `<tr><td>${e.date.slice(4, 6)}/${e.date.slice(6)}</td><td>${TAB_NAME[e.group]}</td><td style="text-align:left">${esc(e.name)}</td>` +
     hs.map((h) => `<td class="${cls(e["r" + h])}">${e["r" + h] == null ? "–" : signed(e["r" + h], 1, "%")}</td>`).join("") + "</tr>").join("");
   const m = sc.method;
-  const how = m ? `<p class="hint">후보에 걸린 다음 날 아침 첫 가격에 사서 N일 뒤 마감 가격에 팔았다고 계산해요 (수수료·세금 ${m.cost}% 뺌). 같은 종목이 며칠 연속 걸리면 한 번만 셉니다.</p>`
+  const how = m ? `<p class="hint">${sc.extra?.validation_ver === 2 ? "첫 성적표는 실제 기록만 표시합니다. 재계산 기록은 아래에서 별도 비교합니다. 시가가 없으면 거래 제외, 시장 지수가 없으면 초과수익만 제외. " : ""}후보에 걸린 다음 날 아침 첫 가격에 사서 N일 뒤 마감 가격에 팔았다고 계산해요 (가정한 왕복 거래비용 ${m.cost}% 뺌). 같은 종목이 며칠 연속 걸리면 한 번만 셉니다.</p>`
     : `<p class="hint">기준일 종가 기준, 코스피 대비 성적입니다 (예전 계산 방식).</p>`;
   const bf = (sc.backfill_dates || []).length
     ? `<p class="hint">${sc.backfill_dates.length}일(${ymd(sc.backfill_dates[0])}~${ymd(sc.backfill_dates.at(-1))})은 나중에 다시 계산한 기록이라, 그날 실제로 보이던 뉴스와 달라 스윙·단타 성적은 조금 할인해서 보세요.</p>` : "";
   if (!hs.includes(scoreH)) scoreH = hs.includes(5) ? 5 : hs[0];
-  const groups = ["swing", "scalp", "value", ...(sc.stats.mgr ? ["mgr"] : [])];
+  const groups = ["swing", "scalp", "value", ...(displayStats.mgr ? ["mgr"] : [])];
   const bars = colBars(groups.map((g) => {
-    const s = (sc.stats[g] || {})[String(scoreH)];
+    const s = (displayStats[g] || {})[String(scoreH)];
     return s ? { label: TAB_NAME[g] + (g === "mgr" ? " (2곳↑)" : ""), sub: `${num(s.n)}번${s.n < 30 ? " · ⚠ 기록 적음" : ""} · 주가 자체 ${signed(s.avg, 1, "%")}`, bars: [{ v: s.excess }] } : null;
   }).filter(Boolean), { vs: "지수보다 더 번(덜 번) %" });
-  const ranked = groups.map((g) => [g, (sc.stats[g] || {})[String(scoreH)]]).filter(([, x]) => x && x.excess != null).sort((p, q) => q[1].excess - p[1].excess);
+  const ranked = groups.map((g) => [g, (displayStats[g] || {})[String(scoreH)]]).filter(([, x]) => x && x.excess != null).sort((p, q) => q[1].excess - p[1].excess);
   const sTake = ranked.length ? `${scoreH}일 뒤 기준, ${TAB_NAME[ranked[0][0]]} 탭 후보가 지수보다 ${signed(ranked[0][1].excess, 1, "%")} 더 벌어(주가 자체는 ${signed(ranked[0][1].avg, 1, "%")}) 가장 나았고` +
     `${ranked.length > 1 ? ` ${TAB_NAME[ranked.at(-1)[0]]} 탭은 지수보다 ${signed(ranked.at(-1)[1].excess, 1, "%")}였어요` : "어요"}.` +
     (Math.min(...ranked.map(([, x]) => x.n)) < 30 ? " 아직 기록이 적어 운일 수 있어요." : "") : "";
@@ -1701,7 +1705,8 @@ function renderScore() {
       ${bars}${asTable(`<table class="score">
       <thead><tr><th></th>${hs.map((h) => `<th>${h}일 뒤</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`)}</div>${warn}
     ${originBlock(sc)}
-    ${scoreCheckTable(sc.score_check)}
+    ${scoreCheckTable(sc.score_check, sc.extra?.validation_ver === 2)}
+    ${shadowBlock(sc.extra)}
     ${periodBlock(sc.extra)}
     ${stopTable(sc.stops)}
     ${exitResearchBlock(sc)}
@@ -1727,9 +1732,29 @@ function originBlock(sc) {
     bars: [re[g] && { v: re[g].excess, base: true }, live[g] && { v: live[g].excess }].filter(Boolean) }));
   const anyLive = Object.keys(live).length;
   return `<h3 class="sub">실제 기록과 다시 계산한 기록 <small>${ex.horizon}일 뒤</small></h3>
-    <p class="hint">실제 기록 <b>${o.live}일</b> · 다시 계산 <b>${o.recalc}일</b>${o.unknown ? ` · 판별 불가 ${o.unknown}일` : ""}. 실제 기록 = 그날 장 마감 뒤 ~ 다음 날 장 시작 전에 만든 기록이라 그때 알 수 있던 정보만 들어 있어요. 다시 계산한 기록은 나중에 만든 거라 그날 보이던 뉴스·정보와 다를 수 있어요. 나중에 다시 계산해도 실제 기록은 덮어쓰지 않아요.</p>
+    <p class="hint">실제 기록 <b>${o.live}일</b> · 다시 계산 <b>${o.recalc}일</b>${o.unknown ? ` · 판별 불가 ${o.unknown}일` : ""}. 실제 기록 = 그날 장 마감 뒤 ~ 다음 날 장 시작 전에 저장된 기록입니다. 공시 시각 추정·자료 누락 가능성은 남아 있어요. 다시 계산한 기록은 나중에 만든 거라 그날 보이던 뉴스·정보와 다를 수 있어요. 나중에 다시 계산해도 실제 기록은 덮어쓰지 않아요.</p>
     ${anyLive ? `<div class="tile wide"><div class="chart-cap">${kindTag(true)}${ex.horizon}일 뒤 지수보다 몇 % 더 벌었나 — 실제 기록(색) vs 다시 계산(회색)</div>${colBars(groups, { vs: "지수보다 더 번(덜 번) %", legend: [["다시 계산", "faint"], ["실제 기록", "up"]] })}</div>`
       : `<p class="hint">👉 실제 기록의 ${ex.horizon}일 뒤 성적은 아직 없어요 (실제 기록이 쌓이고 ${ex.horizon}영업일이 지나야 나와요). 위 성적은 모두 다시 계산한 기록이에요.</p>`}`;
+}
+
+function shadowBlock(ex) {
+  const r = ex?.shadow;
+  if (!r) return "";
+  const horizons = {scalp:[1,3,5], swing:[5,10,20], value:[20,60,120]};
+  const rows = (phase) => ["scalp","swing","value"].map(g => {
+    const x = r.groups[g]?.[phase];
+    const cells = horizons[g].map(h => {
+      const y = x?.horizons?.[String(h)];
+      return y ? `<div class="tile"><small>${h}일 · ${y.days}일치</small><div>기존 ${signed(y.old,1,"%p")} / 실험 ${signed(y.new,1,"%p")}</div><b class="${cls(y.gap)}">차이 ${signed(y.gap,1,"%p")}</b></div>` :
+        `<div class="tile"><small>${h}일</small><div class="na">기록 부족</div></div>`;
+    }).join("");
+    return `<h4>${TAB_NAME[g]} <small>점수 산출 ${x?.scored || 0}/${x?.eligible || 0}후보</small></h4><div class="mgrid">${cells}</div>`;
+  }).join("");
+  return `<h3 class="sub">새 점수 실험 <small>실제 순위에는 미반영</small></h3>
+    <p class="hint">같은 날 전체 후보에서 각각 상위 절반(최대 10개)을 뽑아 시장 지수 대비 수익률을 비교합니다. 실험 점수: 단타는 과열·시장 대비 힘, 스윙은 순매수 상한·지속성·상대강도, 저평가는 가치와 주목 신호. 누락 후보가 있는 날은 제외하며 날짜별 평균을 비교합니다. 보유기간은 겹칠 수 있어 실거래 성적이 아닙니다.</p>
+    ${rows("forward")}
+    <details class="rules"><summary>공식 수립 전 기록 및 재계산 탐색 결과</summary>${rows("exploratory")}<p class="hint">이 결과는 가설 탐색용이며 새로운 점수의 효과를 입증하지 않습니다.</p></details>
+    <p class="hint">새 공식 적용 이후 실제 기록만 검증용입니다. 결과가 쌓여도 자동 교체하지 않습니다. 60·120일 검증은 시가·종가를 장기간 축적한 뒤 표시합니다.</p>`;
 }
 
 // 점수 공식을 정한 기간 vs 그 뒤 검증 기간: 점수 위 절반 − 아래 절반
@@ -1739,10 +1764,10 @@ function periodBlock(ex) {
   const rows = ["swing", "scalp", "value"].filter((g) => p[g]).map((g) => {
     const r = p[g], gap = (x) => x && x.hi && x.lo && x.hi.excess != null && x.lo.excess != null ? x.hi.excess - x.lo.excess : null;
     const cell = (x, name) => x ? `${name}: 위−아래 <b class="${cls(gap(x))}">${signed(gap(x), 1, "%p")}</b> <small>(${num(Math.min(x.hi ? x.hi.n : 0, x.lo ? x.lo.n : 0))}건씩)</small>` : `${name}: 기록 없음`;
-    return `<li><b>${TAB_NAME[g]}</b>${r.since ? ` <small>지금 공식 ${ymd(r.since).slice(5)}부터</small>` : ` <small>공식 바꾼 적 없음</small>`}<br>${cell(r.set, r.since ? "공식 정할 때 본 기간" : "전체")}${r.since ? `<br>${cell(r.eval, "그 뒤 검증 기간")}` : ""}<br><small>👉 ${CMP_TXT[r.verdict] || r.verdict}</small></li>`;
+    return `<li><b>${TAB_NAME[g]}</b>${r.since ? ` <small>지금 공식 ${ymd(r.since).slice(5)}부터</small>` : ` <small>공식 시작일 미확인</small>`}<br>${cell(r.set, r.since ? "공식 이전 기록" : "전체")}${r.since ? `<br>${cell(r.eval, "그 뒤 검증 기간")}` : ""}<br><small>👉 ${CMP_TXT[r.verdict] || r.verdict}</small></li>`;
   }).join("");
-  return `<h3 class="sub">점수 공식이 나아졌나 <small>정한 기간과 검증 기간을 나눠서</small></h3>
-    <ul class="plain">${rows}</ul><p class="hint">공식을 만들 때 본 기간에서 잘 맞는 건 당연해서, 그 뒤 기간(검증 기간)만 따로 봐요. 검증 기간이 30건씩 쌓이기 전에는 '개선 효과 미확인'으로 둬요. %p = 수익률끼리 뺀 차이.</p>`;
+  return `<h3 class="sub">현재 공식의 순위 검증 <small>공식 확정 전후의 기록</small></h3>
+    <ul class="plain">${rows}</ul><p class="hint">공식을 만들 때 본 기간에서 잘 맞는 건 당연해서, 그 뒤 기간(검증 기간)만 따로 봐요. 실제 기록·같은 전략 버전만 집계합니다(새 집계 기준). 이전 공식과의 직접 비교는 아닙니다. 30건은 최소 참고 기준이며 우위 입증이 아닙니다. %p = 수익률끼리 뺀 차이.</p>`;
 }
 
 // 화면 상위 10개 vs 조건 통과 전체 (전체 기록이 있는 날만)
@@ -1752,7 +1777,7 @@ function scopeBlock(ex) {
   const gs = ["swing", "scalp", "value"].filter((g) => sp[g]);
   if (!gs.length) return `<h3 class="sub">화면 상위 10개 vs 조건 통과 전체</h3><p class="hint">조건을 통과한 후보 전체 기록은 오늘부터 쌓여요. ${ex.horizon}영업일이 지나면 비교가 나와요.</p>`;
   return `<h3 class="sub">화면 상위 10개 vs 조건 통과 전체 <small>${ex.horizon}일 뒤</small></h3>
-    <div class="tile wide"><div class="chart-cap">${kindTag(true)}점수로 고른 상위 10개(색)가 조건 통과 전체(회색)보다 나았나</div>
+    <div class="tile wide"><div class="chart-cap">${kindTag(true)}점수로 고른 상위 10개(색)와 조건 통과 전체(회색)의 비교</div>
     ${colBars(gs.map((g) => ({ label: TAB_NAME[g], sub: `${sp[g].days}일 · 전체 ${sp[g].all ? num(sp[g].all.n) : 0}번${(sp[g].all ? sp[g].all.n : 0) < 30 ? " · ⚠ 기록 적음" : ""}`,
       bars: [sp[g].all && { v: sp[g].all.excess, base: true }, sp[g].top && { v: sp[g].top.excess }].filter(Boolean) })), { vs: "지수보다 더 번(덜 번) %", legend: [["조건 통과 전체", "faint"], ["상위 10개", "up"]] })}</div>`;
 }
@@ -2519,6 +2544,9 @@ function featureTable(all) {
   // 어느 후보 집단의 계산인지(who)로 나눈다. 리포트처럼 두 집단이 같은 조건 이름을 쓰는 경우가 있어 이름으로 나누면 섞임
   // 예전 기록(who 없음): 저평가 줄은 첫 'v_' 줄부터 끝까지 이어서 붙어 있다
   const firstV = (all || []).findIndex((f) => f.key.startsWith("v_"));
+  if ((all || []).some((f) => f.who === "swing" || f.who === "scalp")) {
+    return ["scalp", "swing", "value"].map(g => featureTableOf(all.filter(f => f.who === g), TAB_NAME[g] + " 실제 기록", "자료가 없는 조건은 있음·없음 모두에서 제외합니다.")).join("");
+  }
   const isValue = (f, i) => (f.who ? f.who === "value" : firstV >= 0 && i >= firstV);
   return featureTableOf((all || []).filter((f, i) => !isValue(f, i)), "스윙·단타 후보") +
     featureTableOf((all || []).filter(isValue), "저평가 후보",

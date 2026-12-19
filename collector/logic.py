@@ -1020,9 +1020,8 @@ def enrich(items, closes, sectors, quality):
             }
         fr_now, fr_prev = get(quality.get("fratio_now"), code), get(quality.get("fratio_prev"), code)
         x["quality"] = {
-            "pension_5d": r1((get(quality.get("pension"), code) or 0) / EOK),
-            "trust_5d": r1((get(quality.get("trust"), code) or 0) / EOK),
-            "private_5d": r1((get(quality.get("private"), code) or 0) / EOK),
+            **{f"{key}_5d": r1(v / EOK) if (v := get(quality.get(key), code)) is not None else None
+               for key in ("pension", "trust", "private")},
             "fratio": r1(fr_now) if fr_now is not None else None,
             "fratio_chg": round(fr_now - fr_prev, 2) if fr_now is not None and fr_prev is not None else None,
         }
@@ -3068,6 +3067,11 @@ def pool_record(group, items, extra=None):
              "p": round(float(x["close"])), "k": score_inputs(group, x), "nw": len(x.get("news") or [])}
         if group == "scalp":
             r["mul"] = x.get("value_mult")
+        if group == "value":
+            checks = {c["key"]: c["ok"] for c in (x.get("wake") or {}).get("checks", [])}
+            keys = ("flow", "news", "volume", "rebound")
+            if all(k in checks for k in keys):
+                r["wake4"] = sum(bool(checks[k]) for k in keys)
         r.update(extra.get(x["code"]) or {})
         out.append(r)
     return out
@@ -3303,7 +3307,7 @@ def _tail(vals, frac=0.1, worst=True):
     return r1(sum(v) / k)
 
 
-def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 20), cost=None, index_closes=None, breaks=None, w3=None):
+def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 20), cost=None, index_closes=None, breaks=None, w3=None, strict=False):
     """정리 기준을 지켰다면: 그냥 N일 들고 있기 vs 정리선 아래로 마감한 다음 날 아침 첫 가격(시가)에 팔고 현금으로 기다리기.
 
     - 둘 다 같은 날 사서(다음 날 시가) 같은 날(N영업일째)까지 잰다. 일찍 판 뒤엔 현금(0%)이라 시장 대비는 N일 시장 수익과 비교
@@ -3331,14 +3335,14 @@ def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 2
                 if code not in closes.columns:
                     continue
                 cs = closes[code]
-                os_ = opens[code] if opens is not None and code in opens.columns else None
+                os_ = opens[code].reindex(days) if opens is not None and code in opens.columns else None
                 ex = exit_level(g, cs.iloc[:i0 + 1], lows[code].iloc[:i0 + 1] if lows is not None and code in lows.columns else None)
                 for n in horizons:
                     if i0 + n >= len(days):
                         continue
                     c_end = cs.iloc[i0 + n]
-                    buy = os_.iloc[i0 + 1] if os_ is not None else x["close"]
-                    if c_end is None or math.isnan(c_end) or buy is None or math.isnan(buy) or not buy:
+                    buy = os_.iloc[i0 + 1] if os_ is not None else (None if strict else x["close"])
+                    if not _positive_price(c_end) or not _positive_price(buy):
                         continue
                     if breaks is not None and code in breaks.columns and bool(breaks[code].iloc[i0 + 1:i0 + n + 1].fillna(False).any()):
                         continue
@@ -3358,11 +3362,11 @@ def stop_scorecard(history, closes, lows, opens=None, bench=None, horizons=(5, 2
                     mk = bench.get(mkt_of(x.get("market"))) if bench else None
                     if mk is not None:
                         k0, k1 = mk[0].get(days[i0 + 1]), mk[1].get(days[i0 + n])
-                    elif index_closes is not None:
+                    elif not strict and index_closes is not None:
                         k0, k1 = index_closes.get(days[i0]), index_closes.get(days[i0 + n])
                     else:
                         k0 = k1 = None
-                    m = (k1 / k0 - 1) * 100 if k0 and k1 else None
+                    m = (k1 / k0 - 1) * 100 if _positive_price(k0) and _positive_price(k1) else None
                     a = acc.setdefault(g, {}).setdefault(n, {"hold": [], "hold_x": [], "stop": [], "stop_x": [], "hit": 0,
                                                              "hold_dd": [], "stop_dd": [], "gap": [], "w3": [], "w3_x": [], "w3_dd": [], "w3_hit": 0})
                     for kind, res in (("hold", hold_result), ("stop", stop_result), ("w3", wave_result)):
@@ -3399,8 +3403,12 @@ HORIZONS = (1, 5, 20)
 COST = 0.2  # 왕복 거래 비용(%): 매도 세금 + 수수료 대략
 
 
+def _positive_price(v):
+    return v is not None and pd.notna(v) and math.isfinite(v) and v > 0
+
+
 def scorecard(history, closes, index_closes, regimes=None, opens=None, bench=None, cost=COST, breaks=None, origins=None,
-              entries_out=None):
+              entries_out=None, strict=False, horizons=HORIZONS):
     """과거 후보가 N영업일 뒤 얼마나 움직였나.
 
     history: [(기준일, {"scalp": [...], "swing": [...], "value": [...]})]
@@ -3429,32 +3437,37 @@ def scorecard(history, closes, index_closes, regimes=None, opens=None, bench=Non
         i0 = pos[date]
         for g, items in groups.items():
             # 그날 그 탭 후보를 점수순으로 줄 세워 위 절반·아래 절반 (2개 이상일 때만)
-            ranked = sorted(items, key=lambda y: -(rescore(g, y) or 0))
-            half = {y["code"]: ("hi" if k < len(ranked) // 2 else "lo") for k, y in enumerate(ranked)} if len(ranked) >= 2 else {}
+            # 당시 저장된 순위/점수로 비교. 동점은 임의로 양쪽에 나누지 않는다.
+            scored = [(y, y.get("score")) for y in items]
+            ranked = sorted((v for _, v in scored if v is not None))
+            med = (ranked[(len(ranked)-1)//2] + ranked[len(ranked)//2]) / 2 if len(ranked) >= 2 else None
+            half = {y["code"]: "hi" if v > med else "lo" for y, v in scored
+                    if med is not None and v is not None and v != med}
             for x in items:
                 code = x["code"]
                 entry = {"date": date, "group": g, "code": code, "name": x["name"], "close": x["close"]}
-                mid = len(ranked) % 2 and ranked.index(x) == len(ranked) // 2
-                meta = {"origin": origins.get(date), "half": None if mid else half.get(code), "rank": x.get("r"),
+                meta = {"origin": origins.get(date), "half": half.get(code), "rank": x.get("r"),
                         "mult": x.get("value_mult", x.get("mul")),
                         "rs20": ((x.get("rs") or {}).get("r20") or {}).get("diff"),
                         "atr_pct": x.get("atr_pct") or (x.get("risk") or {}).get("atr_pct")}
-                for n in HORIZONS:
+                for n in horizons:
                     if i0 + n >= len(days) or code not in closes.columns:
                         continue
                     if breaks is not None and code in breaks.columns and bool(breaks[code].iloc[i0 + 1:i0 + n + 1].fillna(False).any()):
                         continue
                     c1 = closes[code].iloc[i0 + n]
-                    buy = opens[code].iloc[i0 + 1] if opens is not None and code in opens.columns else x["close"]
-                    if c1 is None or math.isnan(c1) or buy is None or math.isnan(buy) or not buy:
+                    buy = opens[code].get(days[i0 + 1]) if opens is not None and code in opens.columns else (None if strict else x["close"])
+                    if not _positive_price(c1) or not _positive_price(buy):
                         continue
                     ret = (c1 / buy - 1) * 100 - cost
                     mk = bench.get(mkt_of(x.get("market"))) if bench else None
                     if mk is not None:
                         k0, k1 = mk[0].get(days[i0 + 1]), mk[1].get(days[i0 + n])
-                    else:
+                    elif not strict and index_closes is not None:
                         k0, k1 = index_closes.get(days[i0]), index_closes.get(days[i0 + n])
-                    ex = ret - ((k1 / k0 - 1) * 100) if k0 and k1 else None
+                    else:
+                        k0 = k1 = None
+                    ex = ret - ((k1 / k0 - 1) * 100) if _positive_price(k0) and _positive_price(k1) else None
                     entry[f"r{n}"] = r1(ret)
                     if ex is not None:
                         entry[f"x{n}"] = r1(ex)
@@ -3466,7 +3479,7 @@ def scorecard(history, closes, index_closes, regimes=None, opens=None, bench=Non
                     buckets = [stats.setdefault(g, {}).setdefault(n, {"rets": [], "ex": []})]
                     if regimes.get(date):
                         buckets.append(by_regime.setdefault(regimes[date], {}).setdefault(g, {}).setdefault(n, {"rets": [], "ex": []}))
-                    if code in half and not (len(ranked) % 2 and ranked.index(x) == len(ranked) // 2):
+                    if code in half:
                         buckets.append(halves.setdefault(g, {}).setdefault(half[code], {}).setdefault(n, {"rets": [], "ex": []}))
                     for s in buckets:
                         s["rets"].append(ret)
@@ -3597,7 +3610,7 @@ def summarize_returns(rets, ex=None):
         return None
     return {"n": len(rets), "avg": r1(sum(rets) / len(rets)),
             "win": round(100 * sum(1 for r in rets if r > 0) / len(rets)),
-            "excess": r1(sum(ex) / len(ex)) if ex else None, "low10": _tail(rets)}
+            "excess": r1(sum(ex) / len(ex)) if ex else None, "ex_n": len(ex) if ex is not None else 0, "low10": _tail(rets)}
 
 
 # 조건별 성적: 후보 안에서 이 조건이 있을 때와 없을 때 5일 뒤 수익률 비교
@@ -3605,7 +3618,7 @@ def summarize_returns(rets, ex=None):
 VALUE_FEATURES = {
     "v_flow": "큰손이 5일 동안 삼",
     "v_news": "최근 3일 기사·공시 있음",
-    "v_wake2": "주목 신호 2개 이상",
+    "v_wake2": "기본 주목 신호 4개 중 2개 이상",
     "report": "최근 2주 증권사 리포트",
     "report_fresh": "오랜만에 나온 리포트",
     "search_top": "네이버 검색 상위 100",
@@ -3628,15 +3641,17 @@ FEATURES = {
 def features_of(x):
     q = x.get("quality") or {}
     fl = x.get("flow") or {}
+    wake = {c["key"]: c["ok"] for c in (x.get("wake") or {}).get("checks", [])}
+    wake_keys = ("flow", "news", "volume", "rebound")
     return {
-        "pension": (q.get("pension_5d") or 0) > 0,
-        "trust": (q.get("trust_5d") or 0) > 0,
-        "streak3": (fl.get("streak") or 0) >= 3,
-        "fratio_up": (q.get("fratio_chg") or 0) > 0,
-        "overlap": bool(x.get("overlap")),
-        "v_flow": (x.get("flow5_eok") or 0) > 0,
-        "v_news": bool(x.get("news")),
-        "v_wake2": None if x.get("wake") is None else x["wake"]["met"] >= 2,
+        "pension": None if q.get("pension_5d") is None else q["pension_5d"] > 0,
+        "trust": None if q.get("trust_5d") is None else q["trust_5d"] > 0,
+        "streak3": None if fl.get("streak") is None else fl["streak"] >= 3,
+        "fratio_up": None if q.get("fratio_chg") is None else q["fratio_chg"] > 0,
+        "overlap": None if x.get("overlap") is None else bool(x["overlap"]),
+        "v_flow": None if x.get("flow5_eok") is None else x["flow5_eok"] > 0,
+        "v_news": None if x.get("news") is None else bool(x["news"]),
+        "v_wake2": sum(bool(wake[k]) for k in wake_keys) >= 2 if all(k in wake for k in wake_keys) else None,
         "report": None if x.get("reports") is None else x["reports"]["n"] > 0,
         "report_fresh": None if not (x.get("reports") or {}).get("known") else x["reports"]["fresh"],
         "search_top": None if "search_rank" not in x else x["search_rank"] is not None,   # 검색 순위를 못 받은 날은 뺌
@@ -3656,7 +3671,7 @@ def feature_stats(entries, horizon=5, groups=("swing", "scalp"), features=FEATUR
         yes = [e[f"x{horizon}"] for e in pool if e.get("features", {}).get(key) is True]
         no = [e[f"x{horizon}"] for e in pool if e.get("features", {}).get(key) is False]
         out.append({"key": key, "label": label, "horizon": horizon, "who": "value" if groups == ("value",) else "flow",
-                    "yes": summarize_returns(yes), "no": summarize_returns(no)})
+                    "yes": summarize_returns(yes), "no": summarize_returns(no), "unknown": len(pool) - len(yes) - len(no)})
     return out
 
 
