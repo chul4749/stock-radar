@@ -50,9 +50,12 @@ jobs:
           opener = build_opener(NoRedirect)
           fields = ("brkTrdUcolMny","brkTrdUcolMnyVsOppsTrdAmt","ucolMnyVsOppsTrdRlImpt")
           fmt = lambda d: d.strftime("%Y%m%d")
-          def get_page(begin, end, p):
-              q = dict(serviceKey=key,resultType="json",numOfRows=100,pageNo=p,
-                       beginBasDt=fmt(begin),endBasDt=fmt(end))
+          def get_page(begin, end, p, exact=None):
+              q = dict(serviceKey=key,resultType="json",numOfRows=100,pageNo=p)
+              if exact is not None:
+                  q["basDt"]=fmt(exact)
+              else:
+                  q.update(beginBasDt=fmt(begin),endBasDt=fmt(end))
               try:
                   req = Request(url+"?"+urlencode(q),headers={"Accept":"application/json","User-Agent":"stock-radar-kofia-validation/1"})
                   with opener.open(req,timeout=40) as response:
@@ -63,6 +66,9 @@ jobs:
                   fail("connection/JSON error "+type(e).__name__)
               h = payload.get("response",{}).get("header",{})
               code = str(h.get("resultCode",""))
+              if exact is not None and code in ("03","0003","3"):
+                  print("Exact date response",fmt(exact),"NO_DATA code",code,flush=True)
+                  return 0,[]
               if code not in ("00","0000","0"):
                   fail("API result code "+(code if code.isdecimal() and len(code)<=5 else "unknown"))
               body=payload.get("response",{}).get("body",{})
@@ -119,6 +125,11 @@ jobs:
           
           # 400 calendar-day window, matching operational lookback; next day upper bound
           current=fetch(base-timedelta(days=400),base+timedelta(days=1))
+          # Confirm date-specific filter independently, including a known populated date.
+          for exact in (date(2026,12,16),date(2026,12,17),date(2026,12,18)):
+              count,items=get_page(None,None,1,exact=exact)
+              print("Exact date",fmt(exact),"API total",count,
+                    "returned basDt",[str(x.get("basDt")) for x in items if str(x.get("basDt","")).isdigit()][:5],flush=True)
           # Independent earlier history for each historical replay window.
           history=fetch(date(2026,11,19)-timedelta(days=400),base+timedelta(days=1))
           overlap=set(current)&set(history)
@@ -164,6 +175,12 @@ jobs:
               keys=("date","value","unpaid","ratio","change","avg20","pct_1y")
               diffs={k:[old.get(k),calc.get(k)] for k in keys if old.get(k)!=calc.get(k)}
               print("historical production replay",sd,"rows",len(rows),"mismatches",json.dumps(diffs,ensure_ascii=False),flush=True)
+              past=snapshot(sd)
+              past["credit_balance"]["forced"]=calc
+              old_temp=past["thermo"]
+              replay=logic.thermometer(past)
+              print("historical thermometer",sd,"saved",old_temp["score"],"recomputed",replay["score"],
+                    "forced component",next(p["score"] for p in replay["parts"] if p["key"]=="forced"),flush=True)
           
           s=snapshot("20261218")
           rows=adapt(current,base)
@@ -175,8 +192,9 @@ jobs:
           gaps=[d for d in expected if d not in available]
           print("recent expected market sessions absent:",gaps,"valid rows",len(rows),"expected latest",expected[-1],flush=True)
           print("12/18 observation present at run time:",base in current,flush=True)
-          if len(rows)<252 or gaps or rows[-1]["TMPV1"]!=expected[-1]:
-              fail("insufficient coverage or stale data; do not enable production")
+          fresh=len(rows)>=252 and not gaps and rows[-1]["TMPV1"]==expected[-1]
+          if not fresh:
+              print("STALE: 12/18 hypothetical compatibility only, must not use for production",flush=True)
           if any(any(x is None for x in v) for d,v in current.items() if base-timedelta(days=400)<=d<base):
               fail("missing/invalid raw cells in lookback")
           old=s["thermo"]
@@ -193,5 +211,7 @@ jobs:
                 "forced component",next(p["score"] for p in new["parts"] if p["key"]=="forced"),
                 "forced panic threshold",bool(summary["avg20"] and summary["value"]>=300 and summary["value"]>=2*summary["avg20"]),
                 "entry signal forced check",signals["stages"][0]["checks"][1] if signals and "stages" in signals else (summary["value"]<=summary["avg20"]),flush=True)
+          if not fresh:
+              fail("insufficient coverage or stale data; do not enable production")
           print("PASS: live API, unit/ratio match, coverage, read-only compatibility. Publication time still needs separate repeated observations.",flush=True)
           PY
