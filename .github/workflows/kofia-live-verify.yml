@@ -1,0 +1,197 @@
+name: KOFIA live verification (read only)
+on:
+  push:
+    branches: [verify/kofia-live-20261219]
+    paths: ['.github/workflows/kofia-live-verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pandas
+      - name: Verify official API without exposing the key or writing data
+        env:
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+        run: |
+          python - <<'PY'
+          import json, os, sys, math
+          from datetime import datetime, date, timedelta, timezone
+          from pathlib import Path
+          from decimal import Decimal, InvalidOperation
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.parse import urlencode
+          from urllib.error import HTTPError, URLError
+          
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          
+          def fail(msg):
+              print("FAIL:", msg, flush=True)
+              raise SystemExit(1)
+          
+          key = os.getenv("DATA_GO_KR_API_KEY", "").strip()
+          if not key:
+              fail("DATA_GO_KR_API_KEY missing")
+          if len(key) < 10:
+              fail("API key unexpectedly short")
+          base = date(2026,12,18)
+          now = datetime.now(timezone(timedelta(hours=9)))
+          print("KST run time:", now.isoformat(), "snapshot:", base.isoformat(), flush=True)
+          url = "https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/getSecuritiesMarketTotalCapitalInfo"
+          opener = build_opener(NoRedirect)
+          fields = ("brkTrdUcolMny","brkTrdUcolMnyVsOppsTrdAmt","ucolMnyVsOppsTrdRlImpt")
+          fmt = lambda d: d.strftime("%Y%m%d")
+          def get_page(begin, end, p):
+              q = dict(serviceKey=key,resultType="json",numOfRows=100,pageNo=p,
+                       beginBasDt=fmt(begin),endBasDt=fmt(end))
+              try:
+                  req = Request(url+"?"+urlencode(q),headers={"Accept":"application/json","User-Agent":"stock-radar-kofia-validation/1"})
+                  with opener.open(req,timeout=40) as response:
+                      payload = json.loads(response.read(4_000_000))
+              except HTTPError as e:
+                  fail("HTTP status "+str(e.code))
+              except (URLError, TimeoutError, ValueError, OSError) as e:
+                  fail("connection/JSON error "+type(e).__name__)
+              h = payload.get("response",{}).get("header",{})
+              code = str(h.get("resultCode",""))
+              if code not in ("00","0000","0"):
+                  fail("API result code "+(code if code.isdecimal() and len(code)<=5 else "unknown"))
+              body=payload.get("response",{}).get("body",{})
+              try:
+                  total=int(body["totalCount"])
+              except (KeyError,ValueError,TypeError):
+                  fail("totalCount missing or invalid")
+              if total < 0 or total > 5000:
+                  fail("unexpected totalCount")
+              items=body.get("items") or {}
+              items=items.get("item",[]) if isinstance(items,dict) else items
+              if isinstance(items,dict):
+                  items=[items]
+              if not isinstance(items,list) or any(not isinstance(x,dict) for x in items):
+                  fail("invalid items shape")
+              print("API success; page",p,"records",len(items),"totalCount",total,flush=True)
+              return total,items
+          
+          def fetch(begin,end):
+              total,raw=get_page(begin,end,1)
+              p=1
+              while len(raw)<total:
+                  p+=1
+                  if p>30:
+                      fail("pagination limit exceeded")
+                  n,items=get_page(begin,end,p)
+                  if n!=total or not items:
+                      fail("pagination inconsistent")
+                  raw+=items
+              if len(raw)!=total:
+                  fail("pagination count mismatch")
+              if not raw:
+                  fail("no observations")
+              result={}
+              missing=[]
+              for row in raw:
+                  try: d=datetime.strptime(str(row["basDt"]),"%Y%m%d").date()
+                  except (ValueError,KeyError,TypeError): fail("invalid basDt")
+                  if d<begin or d>end: fail("range filter ignored")
+                  if d in result: fail("duplicate basDt "+fmt(d))
+                  values=[]
+                  for field in fields:
+                      try:
+                          v=Decimal(str(row.get(field)).replace(",",""))
+                          if not v.is_finite() or v<0: raise InvalidOperation
+                      except (InvalidOperation,ValueError,TypeError):
+                          v=None
+                          missing.append((fmt(d),field))
+                      values.append(v)
+                  result[d]=values
+              print("date range:",min(result),max(result),"unique rows:",len(result),
+                    "missing/invalid cells:",len(missing),"examples:",missing[:12],flush=True)
+              return result
+          
+          # 400 calendar-day window, matching operational lookback; next day upper bound
+          current=fetch(base-timedelta(days=400),base+timedelta(days=1))
+          # Independent earlier history for each historical replay window.
+          history=fetch(date(2026,11,19)-timedelta(days=400),base+timedelta(days=1))
+          overlap=set(current)&set(history)
+          if any(current[d]!=history[d] for d in overlap):
+              fail("overlap changed between queries")
+          print("overlap consistent:",len(overlap),flush=True)
+          
+          def snapshot(day):
+              return json.loads(Path("site/data/"+day+".json").read_text(encoding="utf-8"))["temperature"]
+          
+          refs=[]
+          for sd in ("20261119","20261125","20261126"):
+              old=snapshot(sd)["credit_balance"]["forced"]
+              d=date.fromisoformat(old["date"])
+              if d not in history or any(v is None for v in history[d]):
+                  fail("historical match missing "+fmt(d))
+              refs.append((sd,d,old,history[d]))
+              print("historical",sd,"observed",fmt(d),"API raw",[str(v) for v in history[d]],
+                    "stored EOK:",old["unpaid"],old["value"],"stored ratio:",old["ratio"],flush=True)
+          units={"KRW":Decimal(100000000),"THOUSAND_KRW":Decimal(100000),"MILLION_KRW":Decimal(100),"EOK":Decimal(1)}
+          def close(a,b,tol=Decimal("0.11")):
+              return abs(a-Decimal(str(b)))<=tol
+          matches=[u for u,s in units.items() if all(close(r[0]/s,o["unpaid"]) and close(r[1]/s,o["value"]) for _,_,o,r in refs)]
+          print("unit candidates matched all 3 dates:",matches,flush=True)
+          if len(matches)!=1: fail("ambiguous or mismatched units")
+          unit=matches[0]
+          scale=units[unit]
+          ratio_matches=[close(r[2],o["ratio"]) for _,_,o,r in refs]
+          print("stored ratio matches:",ratio_matches,flush=True)
+          if not all(ratio_matches): fail("ratio mismatch")
+          from collector import logic
+          def adapt(data,asof):
+              start=asof-timedelta(days=400)
+              return [{"TMPV1":fmt(d),"TMPV5":float(v[0]/scale*100),"TMPV6":float(v[1]/scale*100),
+                       "TMPV7":float(v[2])} for d,v in sorted(data.items())
+                      if start<=d<asof and all(x is not None for x in v)]
+          
+          for sd,d,old,raw in refs:
+              a=datetime.strptime(sd,"%Y%m%d").date()
+              rows=adapt(history,a)
+              if not rows: fail("no valid history")
+              calc=logic.credit_summary([],rows)["forced"]
+              keys=("date","value","unpaid","ratio","change","avg20","pct_1y")
+              diffs={k:[old.get(k),calc.get(k)] for k in keys if old.get(k)!=calc.get(k)}
+              print("historical production replay",sd,"rows",len(rows),"mismatches",json.dumps(diffs,ensure_ascii=False),flush=True)
+          
+          s=snapshot("20261218")
+          rows=adapt(current,base)
+          if not rows: fail("no valid 12/18 historical rows")
+          summary=logic.credit_summary([],rows)["forced"]
+          print("latest valid before 12/18",json.dumps({k:v for k,v in summary.items() if k!="spark"},ensure_ascii=False),flush=True)
+          expected=s["breadth"]["dates"][:-1]
+          available={r["TMPV1"] for r in rows}
+          gaps=[d for d in expected if d not in available]
+          print("recent expected market sessions absent:",gaps,"valid rows",len(rows),"expected latest",expected[-1],flush=True)
+          print("12/18 observation present at run time:",base in current,flush=True)
+          if len(rows)<252 or gaps or rows[-1]["TMPV1"]!=expected[-1]:
+              fail("insufficient coverage or stale data; do not enable production")
+          if any(any(x is None for x in v) for d,v in current.items() if base-timedelta(days=400)<=d<base):
+              fail("missing/invalid raw cells in lookback")
+          old=s["thermo"]
+          s.setdefault("credit_balance",{})["forced"]=summary
+          new=logic.thermometer(s)
+          if not new or not any(p["key"]=="forced" for p in new["parts"]):
+              fail("forced component not accepted")
+          s["thermo"]={**new,"history":old.get("history",{})}
+          signals=logic.entry_signals(s)
+          print("12/18 diagnostic only, NOT historical rewrite:",
+                "thermo",old["score"],"->",new["score"],
+                "parts",len(old["parts"]),"->",len(new["parts"]),
+                "missing",new["missing"],
+                "forced component",next(p["score"] for p in new["parts"] if p["key"]=="forced"),
+                "forced panic threshold",bool(summary["avg20"] and summary["value"]>=300 and summary["value"]>=2*summary["avg20"]),
+                "entry signal forced check",signals["stages"][0]["checks"][1] if signals and "stages" in signals else (summary["value"]<=summary["avg20"]),flush=True)
+          print("PASS: live API, unit/ratio match, coverage, read-only compatibility. Publication time still needs separate repeated observations.",flush=True)
+          PY
