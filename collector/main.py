@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from . import discovery_chart, etf, exit_research, logic, reindex, sources, validation
+from . import discovery_chart, etf, exit_research, kofia_public, logic, reindex, sources, validation
 from .util import EOK, KST, log
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -66,7 +66,9 @@ def main(argv):
     wanted = pick_base_date(argv[1] if len(argv) > 1 else None)
 
     t = step("영업일")
-    days = sources.business_days(wanted, 82)
+    # 기존 후보 계산은 여전히 최근 82일. 반대매매의 252일 백분위/결측 확인용 달력만 확장.
+    credit_days = sources.business_days(wanted, 253)
+    days = credit_days[-82:]
     base = days[-1]
     log(f"  기준일 {base} (요청 {wanted}), 영업일 {len(days)}개 {days[0]}~{base}")
     if os.environ.get("IF_MISSING") and os.path.exists(os.path.join(DATA, f"{base}.json")):
@@ -400,10 +402,17 @@ def main(argv):
     # 신용잔고·반대매매: 금융투자협회 FreeSIS (T+1 공표라 기준일 전날까지가 최신). 1년 백분위를 위해 400일치
     kofia_from = (datetime.strptime(base, "%Y%m%d") - timedelta(days=400)).strftime("%Y%m%d")
     loans = safe("신용잔고", lambda: sources.kofia("STATSCU0100000070BO", kofia_from, base), errors)
-    funds = safe("반대매매", lambda: sources.kofia("STATSCU0100000060BO", kofia_from, base), errors)
-    # 공표는 T+1: 같은 기준일 값이 과거 재계산에 섞이지 않도록 두 출처 모두 제한
+    # FreeSIS 우선. 직전 거래일부터 252개 실제 거래일을 모두 확보한 출처만 사용.
+    # 공공 API는 그날의 공표 여부를 과거에 소급 확인할 수 없으므로 당일 수집에만 허용.
+    funds, funds_src = kofia_public.select_forced(
+        base, credit_days,
+        primary=lambda: sources.kofia("STATSCU0100000060BO", kofia_from, base),
+        fallback=lambda: kofia_public.fetch_funds(kofia_from, base),
+        allow_public=(base == datetime.now(KST).strftime("%Y%m%d")),
+        errors=errors,
+    )
+    # 공표는 T+1: 같은 기준일 값이 과거 재계산에 섞이지 않도록 제한
     loans = [r for r in loans or [] if r["TMPV1"] < base] or None
-    funds = [r for r in funds or [] if r["TMPV1"] < base] or None
     loan_src = "kofia"
     if not loans:   # FreeSIS가 해외(GitHub Actions) 접속을 막을 때가 있음(2026-11-27~) → 신용잔고만 네이버로
         loans = safe("신용잔고(네이버)", lambda: sources.naver_credit(kofia_from), errors)
@@ -412,6 +421,8 @@ def main(argv):
     temp["credit_balance"] = logic.credit_summary(loans, funds)
     if temp["credit_balance"] and temp["credit_balance"].get("loan"):
         temp["credit_balance"]["loan"]["src"] = loan_src
+    if temp["credit_balance"] and temp["credit_balance"].get("forced"):
+        temp["credit_balance"]["forced"]["src"] = funds_src
     fut = safe("외국인 선물", lambda: sources.daum_futures(base), errors)
     temp["futures"] = logic.futures_summary(fut) if fut else None
     temp["summary"] = logic.summarize_temperature(temp)
