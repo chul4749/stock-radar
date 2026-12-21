@@ -13,6 +13,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Read 12/21 snapshot from immutable main commit
+        uses: actions/checkout@v4
+        with:
+          ref: 82d0576c1fcb3955cf64ed901ae1ca14a6c77f2b
+          path: reference-snapshot
+          sparse-checkout: site/data/20261221.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -43,7 +51,7 @@ jobs:
               fail("DATA_GO_KR_API_KEY missing")
           if len(key) < 10:
               fail("API key unexpectedly short")
-          base = date(2026,12,18)
+          base = date(2026,12,21)
           now = datetime.now(timezone(timedelta(hours=9)))
           print("KST run time:", now.isoformat(), "snapshot:", base.isoformat(), flush=True)
           url = "https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/getSecuritiesMarketTotalCapitalInfo"
@@ -107,7 +115,7 @@ jobs:
               for row in raw:
                   try: d=datetime.strptime(str(row["basDt"]),"%Y%m%d").date()
                   except (ValueError,KeyError,TypeError): fail("invalid basDt")
-                  if d<begin or d>end: fail("range filter ignored")
+                  if d<begin or d>end or d>base: fail("range filter ignored or future date")
                   if d in result: fail("duplicate basDt "+fmt(d))
                   values=[]
                   for field in fields:
@@ -126,10 +134,22 @@ jobs:
           # 400 calendar-day window, matching operational lookback; next day upper bound
           current=fetch(base-timedelta(days=400),base+timedelta(days=1))
           # Confirm date-specific filter independently, including a known populated date.
-          for exact in (date(2026,12,16),date(2026,12,17),date(2026,12,18)):
+          for exact in (date(2026,12,16),date(2026,12,17),date(2026,12,18),date(2026,12,21)):
               count,items=get_page(None,None,1,exact=exact)
-              print("Exact date",fmt(exact),"API total",count,
-                    "returned basDt",[str(x.get("basDt")) for x in items if str(x.get("basDt","")).isdigit()][:5],flush=True)
+              print("EXACT",fmt(exact),"count",count,"dates",[str(x.get("basDt")) for x in items if str(x.get("basDt","")).isdigit()][:5],flush=True)
+              if count==0:
+                  if exact in current: fail("exact query absent but range returned "+fmt(exact))
+              elif count==1 and len(items)==1 and str(items[0].get("basDt"))==fmt(exact):
+                  if exact not in current: fail("exact query returned new date absent in range "+fmt(exact))
+                  try:
+                      vals=[Decimal(str(items[0][field]).replace(",","")) for field in fields]
+                      if any(not v.is_finite() or v<0 for v in vals): raise InvalidOperation
+                  except (InvalidOperation,KeyError,ValueError,TypeError):
+                      fail("exact query missing/invalid fields "+fmt(exact))
+                  if vals!=current[exact]: fail("exact query differs from range "+fmt(exact))
+                  print("EXACT_PUBLIC",fmt(exact),"unpaid KRW",str(vals[0]),"forced KRW",str(vals[1]),"ratio percent",str(vals[2]),flush=True)
+              else:
+                  fail("exact date filter incorrect "+fmt(exact))
           # Independent earlier history for each historical replay window.
           history=fetch(date(2026,11,19)-timedelta(days=400),base+timedelta(days=1))
           overlap=set(current)&set(history)
@@ -138,7 +158,8 @@ jobs:
           print("overlap consistent:",len(overlap),flush=True)
           
           def snapshot(day):
-              return json.loads(Path("site/data/"+day+".json").read_text(encoding="utf-8"))["temperature"]
+              root=Path("reference-snapshot") if day=="20261221" else Path(".")
+              return json.loads((root/"site/data"/(day+".json")).read_text(encoding="utf-8"))["temperature"]
           
           refs=[]
           for sd in ("20261119","20261125","20261126"):
@@ -182,19 +203,28 @@ jobs:
               print("historical thermometer",sd,"saved",old_temp["score"],"recomputed",replay["score"],
                     "forced component",next(p["score"] for p in replay["parts"] if p["key"]=="forced"),flush=True)
           
-          s=snapshot("20261218")
+          # 12/18 reconstruction using data available NOW, not proof of publication on 12/18.
+          past_base=date(2026,12,18)
+          old_rows=adapt(history,past_base)
+          old_sum=logic.credit_summary([],old_rows)["forced"]
+          print("12/18 reconstruction as of this run only",json.dumps({k:v for k,v in old_sum.items() if k!="spark"},ensure_ascii=False),flush=True)
+          # 12/21 read-only replay: use preceding session at most, not same-day observations.
+          s=snapshot("20261221")
           rows=adapt(current,base)
-          if not rows: fail("no valid 12/18 historical rows")
+          if not rows: fail("no valid 12/21 lookback rows")
           summary=logic.credit_summary([],rows)["forced"]
-          print("latest valid before 12/18",json.dumps({k:v for k,v in summary.items() if k!="spark"},ensure_ascii=False),flush=True)
-          expected=s["breadth"]["dates"][:-1]
+          print("latest valid before 12/21",json.dumps({k:v for k,v in summary.items() if k!="spark"},ensure_ascii=False),flush=True)
+          expected=[d for d in s["regime"]["chart"]["dates"] if d<fmt(base)]
+          if not expected or expected[-1]!="20261218": fail("unexpected market calendar in snapshot")
           available={r["TMPV1"] for r in rows}
           gaps=[d for d in expected if d not in available]
-          print("recent expected market sessions absent:",gaps,"valid rows",len(rows),"expected latest",expected[-1],flush=True)
-          print("12/18 observation present at run time:",base in current,flush=True)
+          print("expected market sessions checked:",len(expected),"absent:",gaps,"valid rows",len(rows),"expected latest",expected[-1],flush=True)
+          print("12/18 observation present at run time:",date(2026,12,18) in current,flush=True)
+          print("12/21 observation present at run time:",base in current,flush=True)
+          print("latest API observation date:",fmt(max(current)),"latest preceding session present:",rows[-1]["TMPV1"],flush=True)
           fresh=len(rows)>=252 and not gaps and rows[-1]["TMPV1"]==expected[-1]
           if not fresh:
-              print("STALE: 12/18 hypothetical compatibility only, must not use for production",flush=True)
+              print("STALE: 12/21 hypothetical compatibility only, must not use for production",flush=True)
           if any(any(x is None for x in v) for d,v in current.items() if base-timedelta(days=400)<=d<base):
               fail("missing/invalid raw cells in lookback")
           old=s["thermo"]
@@ -204,7 +234,7 @@ jobs:
               fail("forced component not accepted")
           s["thermo"]={**new,"history":old.get("history",{})}
           signals=logic.entry_signals(s)
-          print("12/18 diagnostic only, NOT historical rewrite:",
+          print("12/21 diagnostic only, NOT historical rewrite:",
                 "thermo",old["score"],"->",new["score"],
                 "parts",len(old["parts"]),"->",len(new["parts"]),
                 "missing",new["missing"],
@@ -213,5 +243,5 @@ jobs:
                 "entry signal forced check",signals["stages"][0]["checks"][1] if signals and "stages" in signals else (summary["value"]<=summary["avg20"]),flush=True)
           if not fresh:
               fail("insufficient coverage or stale data; do not enable production")
-          print("PASS: live API, unit/ratio match, coverage, read-only compatibility. Publication time still needs separate repeated observations.",flush=True)
+          print("PASS: live API, unit/ratio match, coverage, read-only compatibility. Publication time at the 18:23 and 20:47 scheduled collection is not established by tonight's observation.",flush=True)
           PY
