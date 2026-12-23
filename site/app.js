@@ -515,11 +515,11 @@ function eventRow() {
   let list = upcomingEvents(7), far = false;
   if (!list.length) { list = upcomingEvents(90).slice(0, 1); far = true; }
   if (!list.length) return null;
-  const items = list.slice(0, 4).map((e) => {
+  const items = list.slice(0, 4).map((e, i, a) => {
     const left = evLeft(e.at), soon = /^오늘|^내일/.test(left);
-    return `<span class="ev${soon ? " soon" : ""}"><b>${left}</b> ${evName(e)} <small>${evWhen(e.at)}</small></span>`;
+    return `<span class="ev${soon ? " soon" : ""}"><b>${left}</b> ${evName(e)} <small>${evWhen(e.at)}${i === a.length - 1 ? (far ? " (7일 안엔 없음)" : "") + infoBtn("usev") : ""}</small></span>`;
   }).join("");
-  return ["미국 발표 일정", `<span class="evs">${items}</span>${far ? " <small>(7일 안엔 없음)</small>" : ""}${infoBtn("usev")}${infoBox("usev")}`];
+  return ["미국 발표 일정", `<span class="evs">${items}</span>${infoBox("usev")}`];
 }
 
 // 아침 요약 경고: 앞으로 24시간 안 발표
@@ -2366,9 +2366,9 @@ function mlogBlock(lg) {
   const TONE = { up: ["상승", "up"], down: ["하락", "down"], neutral: ["방향 없음", ""] };
   const list = rows.slice(0, 10).map(([d, x]) => { const [w, c] = TONE[x.tone] || ["–", ""]; const r = x.res.kospi;
     return `<tr><th>${ymd(d).slice(5)}</th><td class="${c}">${w}</td><td class="${cls(r.open)}">${signed(r.open, 2, "%")}</td><td class="${cls(r.close)}">${signed(r.close, 2, "%")}</td><td>${x.res.hit ? "✓" : "✗"}</td></tr>`; }).join("");
-  return `<div class="mg mlog"><p class="mlog-h"><b>예측이 맞았나</b> <small>최근 ${n}번 중 아침 출발 방향 <b>${hit}번</b> 맞음 · 마감까지 같은 방향 ${hitC}번${n < 30 ? ` · ⚠ 아직 ${n}번뿐 — 운일 수 있음` : ""}</small></p>
+  return `<details class="mg mlog"><summary><b>예측이 맞았나</b> <small>최근 ${n}번 중 아침 출발 방향 <b>${hit}번</b> 맞음 · 마감까지 같은 방향 ${hitC}번${n < 30 ? ` · ⚠ 아직 ${n}번뿐 — 운일 수 있음` : ""}</small></summary>
     <table class="fgt"><thead><tr><th></th><th>예측</th><th>코스피 출발</th><th>마감</th><th></th></tr></thead><tbody>${list}</tbody></table>
-    <p class="hint">출발 = 그날 아침 첫 가격이 전날 마감보다 몇 %. '방향 없음' 예측은 출발이 ±0.5% 안이면 맞음으로 셌어요. 장 열리기 전(9시 전)에 만든 예측만 기록해요.</p></div>`;
+    <p class="hint">출발 = 그날 아침 첫 가격이 전날 마감보다 몇 %. '방향 없음' 예측은 출발이 ±0.5% 안이면 맞음으로 셌어요. 장 열리기 전(9시 전)에 만든 예측만 기록해요.</p></details>`;
 }
 
 function renderMorning() {

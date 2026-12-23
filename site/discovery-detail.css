@@ -124,9 +124,9 @@ dialog#detail:has(.discovery-detail) { width: min(790px, calc(100vw - 20px)); }
   .discovery-cross-context dd { text-align: end; }
 }
 
-.discovery-timeline { margin-top: 15px; }
+.discovery-timeline { margin-top: 24px; }
 .discovery-timeline h3 { margin: 0 0 8px; font-size: 14px; }
-.discovery-event-list { display: grid; gap: 6px; }
+.discovery-event-list { display: grid; gap: 8px; }
 .discovery-event {
   padding: 8px 11px 9px;
   border: 1px solid var(--line);
