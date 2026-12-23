@@ -35,7 +35,7 @@ async function init() {
     setupSearch();
     await load(idx.latest);
     fetch("data/scorecard.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null))
-      .then((sc) => { state.score = sc; renderScore(); renderRegime(); renderTurn(); }).catch(() => renderScore());
+      .then((sc) => { state.score = sc; renderScore(); if (state.data) renderFilter(); renderRegime(); renderTurn(); }).catch(() => renderScore());
     fetch("data/prices.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null))
       .then((p) => { state.prices = p; renderWatch(); }).catch(() => {});
     fetch("data/morning.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null))
@@ -852,6 +852,17 @@ const TAB_HINT = {
 };
 const TAB_NAME = { swing: "스윙", scalp: "단타", value: "저평가", mgr: "운용사 매수" };
 
+// 후보 위에 이 필터의 실제 성적을 먼저 보여 준다 (장 시작 전에 남긴 기록만, 비용 뺌)
+function tabRecord(tab) {
+  const x = state.score?.extra, st = x?.validation_ver === 2 && x.live_stats?.[tab];
+  if (!st) return "";
+  const rows = [1, 5, 20].filter((h) => st[h]?.n).map((h) => { const r = st[h]; return `<tr><th>${h}거래일 뒤</th><td>${num(r.n)}</td><td class="${cls(r.avg)}">${signed(r.avg, 1, "%")}</td><td>${num(r.win)}%</td><td class="${cls(r.excess)}">${r.excess == null ? "–" : signed(r.excess, 1, "%p")}</td></tr>`; });
+  if (!rows.length) return "";
+  const avg5 = st[5]?.avg;
+  return `<section class="tabrec"><b>${TAB_NAME[tab]} 후보의 실제 성적</b><table><thead><tr><th></th><th>거래</th><th>평균</th><th>오른 비율</th><th>지수 대비</th></tr></thead><tbody>${rows.join("")}</tbody></table>
+    <p class="hint">${avg5 < 0 ? "5거래일 평균이 손실입니다. " : ""}다음 날 시가에 사고 비용 0.2%를 뺀 값입니다. 2026.12.23 검증에서 시장 평균과의 차이는 우연과 구분되지 않았으니, 살 종목이 아니라 살펴볼 종목으로 보세요.</p></section>`;
+}
+
 function renderFilter() {
   const f = state.data.filter;
   $("#n-swing").textContent = f.swing_total;
@@ -868,11 +879,11 @@ function renderFilter() {
     const why = state.tab === "value"
       ? (f.value_total == null ? "이 날짜는 저평가 필터가 생기기 전 기록입니다." : "많이 떨어지면서도 이익이 버틴 종목이 없었습니다.")
       : `기사 걸린 종목 ${f.news_count.matched_3d}개 중 0개`;
-    $("#cards").innerHTML = changesBox() + `<div class="empty">이 날은 조건을 모두 통과한 종목이 없습니다.<br><small>${why}</small></div>`;
+    $("#cards").innerHTML = tabRecord(state.tab) + changesBox() + `<div class="empty">이 날은 조건을 모두 통과한 종목이 없습니다.<br><small>${why}</small></div>`;
     return;
   }
   const more = total > list.length ? `<p class="hint">통과 ${total}개 중 점수 상위 ${list.length}개 (나머지도 기록엔 모두 남김)</p>` : "";
-  $("#cards").innerHTML = changesBox() + list.map(card).join("") + more;
+  $("#cards").innerHTML = tabRecord(state.tab) + changesBox() + list.map(card).join("") + more;
 }
 
 function bars(daily) {

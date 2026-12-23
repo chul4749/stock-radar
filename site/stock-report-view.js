@@ -12,7 +12,7 @@ const srTone = (v) => (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : "");
 const srRefs = (rep, keys) => keys.map((k) => rep.byKey[k]).filter(Boolean)
   .map((f) => `<button type="button" class="sr-ref" data-fact="${f.id}" aria-label="근거 ${f.id}번: ${esc(f.label)}">${f.id}</button>`).join("");
 const srHead = (color, title, sub) => `<div class="sr-h"><i style="background:var(--sr-${color})"></i><h3>${title}</h3><small>${sub}</small></div>`;
-const SR_TABS = [["sum", "요약", "c1"], ["debate", "강세·약세 토론", "c2"], ["risk", "위험과 신호", "c6"], ["more", "수급·재무", "c4"], ["facts", "사실표·점검", "gray"]];
+const SR_TABS = [["sum", "요약", "c1"], ["debate", "강세·약세 근거", "c2"], ["risk", "위험과 신호", "c6"], ["more", "수급·재무", "c4"], ["facts", "사실표·점검", "gray"]];
 
 function stockReportShell(more, tabs = SR_TABS) {
   return `<div class="sr"><section class="sr-card sr-top"></section>
@@ -56,32 +56,32 @@ function setupReportTabs(root) {
 function fillStockReport(root, rep, head) {
   const at = (id) => root.querySelector(`#sr-${id}`), refs = (keys) => srRefs(rep, keys);
   const F = rep.byKey, chg = F.chg?.value, c = srTone(chg || "");
-  root.querySelector(".sr-top").innerHTML = `<p class="sr-kick">종목 보고서 · ${ymd(rep.date).replaceAll(".", "-")}</p>
+  root.querySelector(".sr-top").innerHTML = `${rep.alert ? `<div class="sr-alert" role="note"><b>⚠ ${esc(rep.alert.title)}</b><small>${esc(rep.alert.text)}</small></div>` : ""}<p class="sr-kick">종목 보고서 · ${ymd(rep.date).replaceAll(".", "-")}</p>
     <div class="sr-main"><div><h2>${head.name}${head.star || ""}</h2><p class="sr-sub">${head.sub}</p>
       <p class="sr-price"><b><span data-discovery-price>${F.close ? F.close.value.replace("원", "") : "–"}</span>원</b>${chg ? `<span class="${c}">${c === "up" ? "▲" : c === "down" ? "▼" : ""} ${chg}</span>` : ""}<small>기준일 ${ymd(rep.date).replaceAll(".", "-")}</small>${refs(["close"])}</p></div>
-      <div class="sr-ver"><small>${head.verdictLabel || "규칙 점수 결론"}</small><b class="${rep.tone}">${rep.verdict}</b><small>${rep.verdictSub}</small></div></div>
+      <div class="sr-ver"><small>${rep.badge.label}</small><b class="${rep.badge.warn ? "warn" : ""}">${rep.badge.text}</b><small>${rep.badge.sub}</small></div></div>
     ${head.today ? `<p class="sr-today"><span>종가</span>${head.today}</p>` : ""}
-    <div class="sr-line ${rep.tone}"><b>${rep.line}</b><small>${head.note || "규칙으로 정리한 결론 · 뉴스는 반영하지 않음 · 매수·매도 권유가 아닙니다"}</small></div>
+    <div class="sr-line"><b>${rep.line}</b><small>근거 개수로 이후 주가를 맞히지 못했습니다(${REPORT_CHECK.day} 검증) · 뉴스는 반영하지 않음 · 매수·매도 권유가 아닙니다</small></div>
     <ol class="sr-steps">${rep.steps.map(([a, b], i) => `<li><i style="background:var(--sr-c${i + 1})">${i + 1}</i><b>${a}</b><small>${b}</small></li>`).join("")}</ol>`;
 
   at("sum").innerHTML = `${srHead("yellow", "한눈에", "근거를 모아 짧게 정리")}
-    <div class="sr-card sr-brief">${rep.brief.map((b, i) => `<div><i style="color:var(--sr-c${[1, 3, 4, 5][i]})">0${i + 1}</i><p><mark>${esc(b.mark)}</mark> ${esc(b.text)} ${refs(b.refs)}</p></div>`).join("")}</div>
+    <div class="sr-card sr-brief">${rep.brief.map((b, i) => `<div><i style="color:var(--sr-c${[1, 3, 4, 5, 6][i]})">0${i + 1}</i><p><mark>${esc(b.mark)}</mark> ${esc(b.text)} ${refs(b.refs)}</p></div>`).join("")}</div>
     <div class="sr-tiles">${rep.tiles.map((t, i) => `<div class="sr-card"><div class="sr-tile"><span style="background:var(--sr-c${[1, 3, 4, 6][i]})">${srSvg(t.icon)}</span><p><small>${t.label}</small><b class="${srTone(t.value)}">${esc(t.value)}</b></p></div><footer>${esc(t.foot.text)} ${refs(t.foot.refs)}</footer></div>`).join("")}</div>
-    ${rep.bars.length ? `${srHead("c1", "가격은 지금 어디쯤인가", "일봉 캔들 · 이동평균 · 거래량 · 자동 파동 표시 · 차트 위에 손가락이나 마우스를 올리면 그날 시세가 보입니다")}<div class="sr-card" id="sr-chart"></div>` : ""}`;
+    ${rep.bars.length ? `${srHead("c1", "가격은 지금 어디쯤인가", "일봉 캔들 · 이동평균 · 거래량 · 자동 파동 표시(예측력 확인 안 됨) · 차트 위에 손가락이나 마우스를 올리면 그날 시세가 보입니다")}<div class="sr-card" id="sr-chart"></div>` : ""}`;
   if (rep.bars.length) mountReportChart(at("chart"), rep);
 
   const arg = (x) => `<li>${esc(x.text)} ${refs(x.refs)}</li>`;
   const list = (a, none) => `<ul class="sr-list">${a.length ? a.map(arg).join("") : `<li>${none}</li>`}</ul>`;
   const side = (sign, name, tone) => `<div class="sr-card sr-side ${tone}"><h4>${name}</h4>${list(rep.items.filter((x) => x.side === sign), "해당하는 근거가 없습니다.")}</div>`;
   const rest = rep.items.filter((x) => !x.side);
-  at("debate").innerHTML = `${srHead("c2", "강세·약세", "양쪽이 내세우는 근거")}<div class="sr-two">${side(1, "강세 쪽", "up")}${side(-1, "약세 쪽", "down")}</div>
+  at("debate").innerHTML = `${srHead("c2", "강세·약세", "양쪽이 내세우는 근거 · 개수가 많다고 그쪽으로 움직이지는 않았습니다")}<div class="sr-two">${side(1, "강세 쪽", "up")}${side(-1, "약세 쪽", "down")}</div>
     ${srHead("c3", "반박", "상대 근거를 약하게 만드는 사실")}${rep.rebut.length ? rep.rebut.map((r) => `<div class="sr-card sr-reb"><small class="${r.from > 0 ? "up" : "down"}">${r.from > 0 ? "강세 쪽이 약세 쪽에" : "약세 쪽이 강세 쪽에"}</small><p>${esc(r.text)} ${refs(r.refs)}</p><p class="sr-judge"><b>${r.judge}</b> ${esc(r.why)}</p></div>`).join("") : `<div class="sr-card"><p>자료에서 찾은 반박이 없습니다.</p></div>`}
-    ${srHead("c5", "심판", "항목별 채점")}<div class="sr-card">${rep.groups.map((g) => `<div class="sr-score"><b>${g.name}</b><span><i style="width:${g.bull / g.total * 100}%;background:var(--sr-up)"></i></span><em class="up">${g.bull}</em><em class="down">${g.bear}</em><span class="r"><i style="width:${g.bear / g.total * 100}%;background:var(--sr-down)"></i></span></div>`).join("")}
-      <p class="sr-note">${head.scoreNote || "근거 하나에 1점입니다. 차이가 1점 이하면 팽팽함, 2~3점이면 조금 우세, 4점 이상이면 우세로 적습니다. 이 점수가 주가를 맞히는지는 아직 검증하지 않았습니다."}</p></div>
+    ${srHead("c5", "검증", `${REPORT_CHECK.period} · 5거래일 뒤 평균 수익 차이`)}<div class="sr-card sr-check">${REPORT_CHECK.rows.map(([name, v, ok]) => `<div><b>${name}</b><span>${v > 0 ? "+" : ""}${v.toFixed(1)}%p</span><small class="${ok ? "ok" : ""}">${ok ? "관계 있음" : "우연과 구분 안 됨"}</small></div>`).join("")}
+      <p class="sr-note">근거마다 강세로 본 종목과 약세로 본 종목의 차이입니다. 위험 공시는 같은 시장 평균과의 차이입니다. 두 달치 하락장 자료라 작은 효과는 놓쳤을 수 있습니다. 이동평균은 이 결과에 따라 강세·약세로 세지 않습니다.</p></div>
     ${rest.length ? `${srHead("gray", "중립이거나 판단하지 못한 것", "")}<div class="sr-card">${`<ul class="sr-list">${rest.map((x) => `<li><b>${esc(x.name)}</b> ${esc(x.text)} ${refs(x.refs)}</li>`).join("")}</ul>`}</div>` : ""}`;
 
   at("risk").innerHTML = `${rep.risk.length ? `${srHead("c4", "리스크", "같은 사실을 보는 3가지 시각")}<div class="sr-three">${rep.risk.map(([h, t, x], i) => `<div class="sr-card"><h4 style="color:var(--sr-c${[2, 4, 1][i]})">${h}</h4><p>${esc(t)}</p><p class="sr-note">${esc(x)}</p></div>`).join("")}</div>` : ""}
-    ${srHead("c6", "결론이 바뀔 신호", "이 조건이 되면 다시 볼 것")}<div class="sr-two"><div class="sr-card sr-side up"><h4>강세로 기우는 신호</h4>${list(rep.toBull, "이미 주요 평균 가격 위에 있습니다.")}</div><div class="sr-card sr-side down"><h4>약세로 기우는 신호</h4>${list(rep.toBear, "계산할 자료가 없습니다.")}</div></div>
+    ${srHead("c6", "지켜볼 변화", "이 조건이 되면 다시 볼 것 · 이후 방향을 알려주는 신호는 아닙니다")}<div class="sr-two"><div class="sr-card sr-side up"><h4>위쪽 변화</h4>${list(rep.toUp, "이미 주요 평균 가격 위에 있습니다.")}</div><div class="sr-card sr-side down"><h4>아래쪽 변화</h4>${list(rep.toDown, "계산할 자료가 없습니다.")}</div></div>
     <div class="sr-extra"></div>`;
 
   at("facts").innerHTML = `${srHead("c6", "자동 점검", rep.passed ? "모두 통과" : "확인이 필요한 항목이 있음")}<div class="sr-card"><ul class="sr-checks">${rep.checks.map(([t, ok]) => `<li class="${ok === false ? "bad" : ok ? "ok" : ""}">${ok === false ? "✕" : ok ? "✓" : "–"} ${t}</li>`).join("")}</ul></div>
@@ -98,10 +98,10 @@ function srWaveCard(w) {
     !w.up && "고점까지의 상승은 5파 규칙에 맞게 셀 수 없었습니다.",
     abc.length && `${w.up ? "이후 " : "고점 뒤 "}${abc.map((p) => `${p.name} ${won(p.price)}(${day(p)})`).join(" → ")} 순서의 조정이 이어지는 모양입니다.`].filter(Boolean).join(" ");
   const chip = (p) => `<li><i class="${/^\d$/.test(p.name) ? "" : "abc"}${p.name.length > 1 ? " long" : ""}">${p.name}</i>${day(p).slice(2).replaceAll("-", ".")} <b>${won(p.price)}</b></li>`;
-  return `<div class="sr-wave"><header><span>${srSvg("trend")}</span><div><h4>자동 파동 해석</h4><small>참고용 · 엘리엇 파동 규칙으로 기계가 센 한 가지 후보</small></div></header>
+  return `<div class="sr-wave"><header><span>${srSvg("trend")}</span><div><h4>자동 파동 해석</h4><small>엘리엇 파동 규칙으로 기계가 센 한 가지 후보</small></div><em>예측력 확인 안 됨</em></header>
     <p>${text}</p><ul class="sr-chips">${all.map(chip).join("")}</ul>
     ${w.up ? `<ul class="sr-rules"><li>✓ 2파가 1파 시작점 아래로 내려가지 않음</li><li>✓ 3파가 가장 짧지 않음</li><li>✓ 4파가 1파 끝과 겹치지 않음</li></ul>` : ""}
-    <p class="sr-note">고점·저점은 일봉의 고가·저가에서 ${num(w.th * 100)}% 넘게 되돌린 곳만 골랐습니다. 파동 세기는 보는 사람마다 다를 수 있는 해석이고, 점수와 결론에는 쓰지 않았습니다.</p></div>`;
+    <p class="sr-note">고점·저점은 일봉의 고가·저가에서 ${num(w.th * 100)}% 넘게 되돌린 곳만 골랐습니다. 파동 세기는 보는 사람마다 다를 수 있는 해석입니다. 1~5파나 A·B·C 뒤의 주가를 8개월치 일봉으로 확인했지만 쓸 만한 효과는 없었습니다.</p></div>`;
 }
 
 function mountReportChart(host, rep) {

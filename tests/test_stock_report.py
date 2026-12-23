@@ -37,23 +37,36 @@ def payload(closes, net, eps, below, **stock):
                                "rows": [{"title": "영업이익", "values": [100, 200 if eps > 0 else -50]}]}}}
 
 
-def test_all_bull_and_all_bear():
+def test_counts_evidence_without_verdict():
     up = run("m.buildStockReport(d)", payload(path(100, 200, step=150), 50, 20, 90, ds=[{"k": "insider"}]))
-    assert (up["verdict"], up["tone"], up["bear"]) == ("강세 우세", "up", 0) and up["bull"] == up["total"]
     down = run("m.buildStockReport(d)", payload(path(200, 100, step=150), -50, -5, 10, x=["유상증자"]))
-    assert (down["verdict"], down["tone"], down["bull"]) == ("약세 우세", "down", 0) and down["bear"] == down["total"]
+    assert up["bull"] == 9 and up["bear"] == 0 and down["bear"] == 9 and down["bull"] == 0
+    assert not {"verdict", "tone"} & (set(up) | set(down))
+    assert "우세" not in json.dumps([up, down], ensure_ascii=False)
 
 
-def test_missing_data_gives_no_verdict():
+def test_moving_average_position_is_not_counted():
+    r = run("m.buildStockReport(d)", payload(path(100, 200, step=150), 50, 20, 90))
+    assert [x["side"] for x in r["items"] if x["group"] == "가격 흐름"] == [0, 0, 0] and "gap60" in r["byKey"]
+
+
+def test_risk_filing_is_shown_first():
+    r = run("m.buildStockReport(d)", payload(path(100, 200, step=150), 50, 20, 90, x=["유상증자"]))
+    assert r["badge"]["text"] == "있음" and "유상증자" in r["alert"]["title"] and r["brief"][0]["refs"] == ["risk"]
+    clean = run("m.buildStockReport(d)", payload(path(100, 200, step=150), 50, 20, 90))
+    assert clean["badge"]["text"] == "없음" and not clean["alert"]
+
+
+def test_missing_data():
     r = run("m.buildStockReport(d)", {"date": "20261222", "rows": bars(path(100, 200, step=150)), "stock": None, "cx": None, "fin": None})
-    assert r["verdict"] == "자료 부족" and r["judged"] == 3
+    assert r["badge"]["text"] == "확인 못 함" and r["bull"] == r["bear"] == 0 and not r["risk"]
     empty = run("m.buildStockReport(d)", {"date": "20261222", "rows": [], "stock": None, "cx": None, "fin": None})
-    assert empty["verdict"] == "자료 부족" and empty["wave"] is None
+    assert empty["badge"]["text"] == "확인 못 함" and empty["wave"] is None
 
 
 def test_every_reference_has_a_fact():
     r = run("m.buildStockReport(d)", payload(path(200, 100, step=150), -50, 20, 50))
-    refs = {k for x in r["items"] + r["toBull"] + r["toBear"] for k in x["refs"]}
+    refs = {k for x in r["items"] + r["toUp"] + r["toDown"] for k in x["refs"]}
     assert refs and refs <= set(r["byKey"])
 
 
@@ -102,11 +115,11 @@ def test_reverse_split_uses_only_bars_after_break():
     assert abs(float(r["byKey"]["gap20"]["value"].strip("+%"))) < 10
 
 
-def test_halted_stock_gives_no_verdict():
+def test_halted_stock_is_marked():
     d = payload(path(100, 120, step=150), 50, 20, 90, c=2240)
     d["rows"][-1] = {"time": "2026-12-22", "close": 2240, "closeOnly": True}
     r = run("m.buildStockReport(d)", d)
-    assert r["verdict"] == "거래 없음" and r["byKey"]["close"]["value"] == "2,240원"
+    assert r["badge"]["text"] == "거래 없음" and r["byKey"]["close"]["value"] == "2,240원"
     assert "chg" not in r["byKey"] and "per" not in r["byKey"] and not r["risk"]
 
 
@@ -114,5 +127,5 @@ def test_confirmed_close_that_differs_from_evening_close_is_used():
     d = payload(path(100, 200, step=150), 50, 20, 90, c=195)
     d["rows"][-1] = {"time": "2026-12-22", "close": 195, "closeOnly": True, "bar": [198, 203, 197, 200, 10]}
     r = run("m.buildStockReport(d)", d)
-    assert r["verdict"] == "강세 우세" and r["byKey"]["close"]["value"] == "200원"
+    assert r["byKey"]["close"]["value"] == "200원"
     assert r["passed"] and [ok for label, ok in r["checks"] if "저녁 값" in label] == [None]

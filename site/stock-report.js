@@ -1,6 +1,6 @@
 "use strict";
 /* 종목 보고서 계산: 이미 받은 KRX 일봉·수급·재무만으로 강세·약세 근거를 규칙대로 나눈다.
-   뉴스·계약·규제는 모른다. 점수는 근거를 정리하는 용도이고, 오르고 내리는 신호로 검증된 것이 아니다. */
+   뉴스·계약·규제는 모른다. 강세·약세 개수로 결론을 내지 않는다 (2026-12-23 검증: 이후 수익과 관계가 없었음). */
 
 const REPORT_RULES = {
   net20: 0.1, net5: 0.05,        // 시총 대비 순매수 % — 이보다 작으면 중립
@@ -8,7 +8,14 @@ const REPORT_RULES = {
   perLow: 15, perHigh: 30,       // 저평가 조건과 같은 15배
   growth: 10,                    // 이익 변화 %
   vpHigh: 70, vpLow: 30,         // 매물대 설명(vpBlock)과 같은 기준
-  minJudged: 7,                  // 판단한 항목이 이보다 적으면 결론을 내지 않음
+};
+
+/* 2026-12-23 검증 결과. 그날의 수급·재무로 다시 만든 보고서 약 10만 8천 건을 다음 날 시가에 사서 5거래일 뒤 종가까지 비교.
+   diff: 강세로 본 종목과 약세로 본 종목의 평균 수익 차이(%p). 위험 공시는 같은 시장 평균과의 차이. ok: 우연과 구분되는 것 */
+const REPORT_CHECK = {
+  period: "2026.10.23~12.22", day: "2026.12.23", risk: -1.4,
+  rows: [["위험 공시·투자주의", -1.4, true], ["외국인+기관 20일", 0.6], ["외국인+기관 5일", 0.1], ["외국인 지분율", 0.4], ["PER", 0.4], ["반영된 기대", -0.3],
+    ["영업이익", 0.3], ["추정 이익", -0.9], ["매물대", -0.9], ["20일 평균", -0.6], ["60일 평균", -0.9], ["120일 평균", -0.7]],
 };
 
 const reportMean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
@@ -126,7 +133,6 @@ function buildStockReport({ stock: s, cx, fin, rows: rawRows, date, past, breakD
       fact("high", "가격", `최근 ${bars.length}거래일 최고가`, won(peak.high), "KRX 일봉", peak.time.replaceAll("-", ""));
       fact("drop", "가격", "최고가 대비", sg((last / peak.high - 1) * 100), "KRX 일봉");
       const recent = bars.slice(-60), low = recent.reduce((a, b) => (b.low < a.low ? b : a));
-      val.up60 = (last / low.low - 1) * 100;
       fact("low60", "가격", "최근 60거래일 최저가", won(low.low), "KRX 일봉", low.time.replaceAll("-", ""));
     }
   }
@@ -136,8 +142,7 @@ function buildStockReport({ stock: s, cx, fin, rows: rawRows, date, past, breakD
     levels.push({ days, avg });
     fact(`ma${days}`, "가격", `${days}일 평균 가격`, won(avg), "KRX 일봉으로 계산");
     fact(`gap${days}`, "가격", `${days}일 평균 대비`, sg(gap), "KRX 일봉으로 계산");
-    judge("가격 흐름", `${days}일 평균`, gap > 0 ? 1 : gap < 0 ? -1 : 0, [`gap${days}`], `주가가 ${days}일 평균보다 ${gap >= 0 ? "높습니다" : "낮습니다"} (${sg(gap)}).`, `${days}일 이동평균 ${gap >= 0 ? "위" : "아래"}(${sg(gap)})`);
-    val[`gap${days}`] = gap;
+    judge("가격 흐름", `${days}일 평균`, 0, [`gap${days}`], `주가가 ${days}일 평균보다 ${gap >= 0 ? "높습니다" : "낮습니다"} (${sg(gap)}). 위치만 적고 강세·약세로 세지 않습니다.`);
   }
 
   const cap = s?.cap;
@@ -209,35 +214,33 @@ function buildStockReport({ stock: s, cx, fin, rows: rawRows, date, past, breakD
       bad ? `위험 공시나 투자주의가 있습니다: ${s.x.join(", ")}.` : good ? `회사 사람·큰손·자사주의 '사는' 공시가 ${s.ds.length}건 있습니다.` : "눈에 띄는 공시가 없습니다.", bad ? "위험 공시·투자주의" : "\'사는\' 공시");
   } else judge("매물·공시", "공시", null, [], "공시 자료가 없습니다.");
 
-  const groups = [...new Set(items.map((x) => x.group))].map((name) => {
-    const list = items.filter((x) => x.group === name);
-    return { name, total: list.length, bull: list.filter((x) => x.side === 1).length, bear: list.filter((x) => x.side === -1).length, none: list.filter((x) => x.side === null).length };
-  });
   const bull = items.filter((x) => x.side === 1).length, bear = items.filter((x) => x.side === -1).length;
-  const judged = items.filter((x) => x.side !== null).length, diff = bull - bear;
-  const enough = !halted && judged >= R.minJudged;
-  const verdict = halted ? "거래 없음" : !enough ? "자료 부족" : Math.abs(diff) <= 1 ? "팽팽함" : `${diff > 0 ? "강세" : "약세"} ${Math.abs(diff) >= 4 ? "우세" : "조금 우세"}`;
-  const tone = !enough || Math.abs(diff) <= 1 ? "" : diff > 0 ? "up" : "down";
-  const lean = (sign) => groups.filter((g) => Math.sign(g.bull - g.bear) === sign).map((g) => g.name).join(", ");
-  const lead = diff >= 0 ? 1 : -1, sideName = (d) => (d > 0 ? "강세" : "약세");
-  const line = halted ? "기준일에 거래가 없어 결론을 내지 않습니다." : past ? "지난 날짜는 가격만 볼 수 있어 결론을 내지 않습니다." : !enough ? `판단할 자료가 ${judged}개뿐이라 결론을 내지 않습니다.`
-    : Math.abs(diff) <= 1 ? "지금은 강세와 약세 근거가 팽팽합니다." : `지금은 ${sideName(diff)} 쪽 근거가 ${Math.abs(diff) >= 4 ? "더 단단합니다" : "조금 더 많습니다"}.`;
-  const verdictSub = halted ? `마지막 거래 ${halted}` : !enough ? (past ? "수급·재무는 최신 기준일에만 있음" : "판단 보류") : Math.abs(diff) <= 1 ? "양쪽 근거 수가 비슷함" : `${sideName(diff)} 쪽 근거가 더 많음`;
+  const none = items.filter((x) => x.side === null).length;
+  // 큰 글씨 자리에는 검증에서 이후 수익과 관계가 확인된 위험 공시만 둔다
+  const bad = s?.x?.length ? s.x.join(", ") : "";
+  const badge = halted ? { label: "기준일 거래", text: "거래 없음", sub: `마지막 거래 ${halted}`, warn: true }
+    : !s ? { label: "위험 공시·투자주의", text: "확인 못 함", sub: past ? "최신 기준일에만 자료가 있음" : "종목 자료가 없음" }
+      : bad ? { label: "위험 공시·투자주의", text: "있음", sub: "DART·KRX 기준", warn: true }
+        : { label: "위험 공시·투자주의", text: "없음", sub: "안전하다는 뜻은 아님" };
+  const alert = bad && { title: `위험 공시·투자주의: ${bad}`, text: `검증 기간(${REPORT_CHECK.period})에 이런 종목은 5거래일 뒤 시장 평균보다 ${Math.abs(REPORT_CHECK.risk)}%p 낮았습니다. 거래가 적은 종목에서 주로 나타났습니다.` };
+  const line = halted ? "기준일에 거래가 없어 오래된 가격일 수 있습니다." : past ? "지난 날짜는 가격만 볼 수 있습니다." : `강세 쪽 근거 ${bull}개, 약세 쪽 근거 ${bear}개를 사실로만 정리했습니다.`;
   // 한 줄에 담을 근거: 항목이 겹치지 않게 앞에서부터 고른다
-  const pick = (sign, max) => { const seen = {}; return items.filter((x) => x.side === sign && x.short && (seen[x.group] = (seen[x.group] || 0) + 1) <= 2).slice(0, max); };
-  const brief = [];
-  const main = pick(lead, 4), other = pick(-lead, 4), list = (a) => a.map((x) => x.short).join(", "), keys = (a) => [...new Set(a.flatMap((x) => x.refs))];
-  if (halted) brief.push({ mark: line, text: `마지막으로 거래된 날은 ${halted}입니다. 거래 정지 등으로 가격이 오래됐을 수 있어 아래 차트는 참고만 하세요.`, refs: [] });
-  else if (main.length) brief.push({ mark: line, text: `${sideName(lead)} 쪽 근거는 ${list(main)}입니다.`, refs: keys(main) });
-  else brief.push({ mark: line, text: "", refs: [] });
-  if (other.length && !halted) brief.push({ mark: `다만 ${sideName(-lead)} 쪽 근거도 남아 있습니다.`, text: `${list(other)}입니다.`, refs: keys(other) });
+  const pick = (sign, max) => { const seen = {}; return items.filter((x) => x.side === sign && x.short && x.name !== (sign < 0 && "공시") && (seen[x.group] = (seen[x.group] || 0) + 1) <= 2).slice(0, max); };
+  const brief = [], keys = (a) => [...new Set(a.flatMap((x) => x.refs))];
+  if (bad) brief.push({ mark: "먼저 확인할 위험이 있습니다.", text: `${bad}. 공시 내용을 먼저 확인하세요.`, refs: ["risk"] });
+  if (halted) brief.push({ mark: line, text: `마지막으로 거래된 날은 ${halted}입니다. 거래 정지 등일 수 있어 아래 차트는 참고만 하세요.`, refs: [] });
+  else for (const [sign, name] of [[1, "강세"], [-1, "약세"]]) {
+    const a = pick(sign, 4);
+    if (a.length) brief.push({ mark: `${name} 쪽 근거입니다.`, text: `${a.map((x) => x.short).join(", ")}.`, refs: keys(a) });
+  }
+  if (!brief.length) brief.push({ mark: line, text: "", refs: [] });
 
-  const toBull = [], toBear = [];
-  for (const { days, avg } of levels) (last < avg ? toBull : toBear).push({ text: `종가가 ${days}일 평균 ${won(avg)} ${last < avg ? "위로 회복" : "아래로 하락"}`, refs: [`ma${days}`] });
-  if (byKey.low60) toBear.push({ text: `종가가 최근 60거래일 최저가 ${byKey.low60.value} 아래로 하락`, refs: ["low60"] });
+  const toUp = [], toDown = [];
+  for (const { days, avg } of levels) (last < avg ? toUp : toDown).push({ text: `종가가 ${days}일 평균 ${won(avg)} ${last < avg ? "위로 회복" : "아래로 하락"}`, refs: [`ma${days}`] });
+  if (byKey.low60) toDown.push({ text: `종가가 최근 60거래일 최저가 ${byKey.low60.value} 아래로 하락`, refs: ["low60"] });
   if (byKey.net5) {
     const plus = cx.n.slice(-5).reduce((a, b) => a + (b || 0), 0) > 0;
-    (plus ? toBear : toBull).push({ text: `외국인+기관 5일 합계가 ${plus ? "순매도" : "순매수"}로 전환`, refs: ["net5"] });
+    (plus ? toDown : toUp).push({ text: `외국인+기관 5일 합계가 ${plus ? "순매도" : "순매수"}로 전환`, refs: ["net5"] });
   }
   const next = levels.filter((x) => last < x.avg).sort((a, b) => a.avg - b.avg)[0], below = levels.filter((x) => last >= x.avg).sort((a, b) => b.avg - a.avg)[0];
   const watch = [next && `위로는 ${next.days}일 평균 ${won(next.avg)}`, below ? `아래로는 ${below.days}일 평균 ${won(below.avg)}` : byKey.low60 && `아래로는 60거래일 최저가 ${byKey.low60.value}`].filter(Boolean);
@@ -253,32 +256,29 @@ function buildStockReport({ stock: s, cx, fin, rows: rawRows, date, past, breakD
   const say = (from, text, judge, why, refs) => rebut.push({ from, text, judge, why, refs });
   if (has("20일", -1) && val.net5 != null && val.net5 / 5 > val.net20 / 20 / 2) say(1, val.net5 > 0 ? "최근 5일은 외국인과 기관이 순매수로 돌아섰습니다." : "최근 5일은 외국인과 기관의 매도 속도가 절반 아래로 줄었습니다.", val.net5 > 0 ? "인정" : "일부 인정", val.net5 > 0 ? "20일 합계는 아직 순매도입니다." : "줄었지만 아직 순매도입니다.", ["net5"]);
   if (has("20일", 1) && val.net5 < 0) say(-1, "최근 5일은 외국인과 기관이 순매도로 돌아섰습니다.", "인정", "20일 합계만 보면 놓치는 변화입니다.", ["net5"]);
-  if (has("60일 평균", -1) && val.up60 >= 10) say(1, `60거래일 최저가보다 ${n(val.up60, 1)}% 높은 자리입니다.`, "일부 인정", "저점은 지켰지만 60일 평균은 아직 회복하지 못했습니다.", ["low60"]);
-  if (has("20일 평균", 1) && val.gap20 >= 15) say(-1, "짧은 기간에 20일 평균보다 크게 올라 되돌림이 나올 수 있는 자리입니다.", "일부 인정", "오르는 흐름 자체가 꺾인 것은 아닙니다.", ["gap20"]);
   if (has("PER", 1) && val.growth >= 100) say(-1, "이익이 한 해에 두 배 넘게 늘었습니다. 낮은 PER은 이익이 정점일 때도 나타납니다.", "인정", "PER만으로 싸다고 말하기 어렵습니다.", ["per", "op1"]);
   if (has("PER", -1) && has("영업이익", 1)) say(1, "영업이익은 전년보다 나아지고 있습니다.", "일부 인정", "나아지고는 있지만 가격 부담은 그대로입니다.", ["op1"]);
   if (has("매물대", -1) && has("공시", 1)) say(1, "회사 사람이나 큰손, 자사주의 '사는' 공시가 있었습니다.", "일부 인정", "매물을 모두 받을 규모인지는 알 수 없습니다.", ["ds"]);
 
   const lowText = byKey.low60?.value;
-  const risk = !enough ? [] : [
+  const risk = halted || !(bull + bear) ? [] : [
     ["위험을 감수하는 시각", `강세 근거 ${bull}개를 더 무겁게 봅니다. 지금 가격이 우려를 이미 반영했다고 가정합니다.`, lowText ? `틀리는 경우: 60거래일 최저가 ${lowText}이 깨질 때` : "틀리는 경우: 이익 추정치가 내려갈 때"],
     ["균형을 보는 시각", "가격이 평균선을 넘는지와 외국인·기관 수급이 같은 방향인지를 함께 봅니다.", "틀리는 경우: 둘이 엇갈린 채 가격만 먼저 움직일 때"],
     ["손실을 먼저 보는 시각", `약세 근거 ${bear}개를 더 무겁게 봅니다. 불확실성이 줄기 전에는 변동이 크다고 가정합니다.`, next ? `틀리는 경우: ${next.days}일 평균 ${won(next.avg)}을 회복할 때` : "틀리는 경우: 수급이 계속 들어올 때"]];
 
-  const allRefs = [...items, ...toBull, ...toBear, ...brief, ...rebut].flatMap((x) => x.refs);
+  const allRefs = [...items, ...toUp, ...toDown, ...brief, ...rebut].flatMap((x) => x.refs);
   const checks = [
     ["모든 근거 번호가 사실표에 있음", allRefs.every((k) => byKey[k])],
     ["종가가 그날 고가·저가 안에 있음 (어긋나면 확정 전 종가일 수 있음)", bars.every((b) => b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close))],
-    [evening ? "종목표 종가는 저녁 값이라 확정된 일봉 종가와 다름 (일봉 종가로 계산)" : "일봉 종가와 종목표 종가가 같음", s && last != null && !evening ? s.c === last : null],
-    ["결론과 점수의 방향이 같음", !enough || tone === (Math.abs(diff) <= 1 ? "" : diff > 0 ? "up" : "down")]];
+    [evening ? "종목표 종가는 저녁 값이라 확정된 일봉 종가와 다름 (일봉 종가로 계산)" : "일봉 종가와 종목표 종가가 같음", s && last != null && !evening ? s.c === last : null]];
   const passed = checks.every(([, ok]) => ok !== false);
-  const steps = [["사실표", `${facts.length}개 사실`], ["강세·약세", `근거 ${bull + bear}개`], ["반박", `${rebut.length}개`], ["리스크", risk.length ? "3가지 시각" : "보류"], ["심판", `${bull} 대 ${bear}`], ["정리·점검", passed ? "통과" : "확인 필요"]];
+  const steps = [["사실표", `${facts.length}개 사실`], ["강세·약세", `근거 ${bull + bear}개`], ["반박", `${rebut.length}개`], ["리스크", risk.length ? "3가지 시각" : "자료 부족"], ["검증", "예측력 확인 안 됨"], ["정리·점검", passed ? "통과" : "확인 필요"]];
   const foot = (text, ...k) => ({ text, refs: k.filter((x) => byKey[x]) });
   const tiles = [
     ["trend", "최근 20거래일", "chg20", foot("한 달 남짓 흐름", "chg20")], ["peak", bars.length >= 240 ? "1년 고점 대비" : "최고가 대비", "drop", foot(`최근 ${bars.length}거래일 고가 기준`, "drop")],
     byKey.net20f ? ["people", "외국인 20일 순매수", "net20f", foot(`5일 ${byKey.net5f.value}`, "net5f")] : ["people", "외국인+기관 20일", "net20", foot(byKey.net5 ? `5일 ${byKey.net5.value}` : "", "net5")], ["bars", "PER", "per", foot(byKey.op1 ? `이익 ${byKey.op1.value}` : "최근 실적 기준", byKey.op1 ? "op1" : "per")],
   ].filter(([, , k]) => byKey[k]).map(([icon, label, k, f]) => ({ icon, label, value: byKey[k].value, foot: f }));
-  return { date, facts, byKey, items, groups, bull, bear, judged, total: items.length, verdict, verdictSub, tone, line, brief, rebut, risk, checks, passed, steps, tiles, toBull, toBear, bars, wave: reportWave(bars) };
+  return { date, facts, byKey, items, bull, bear, alert, badge, line, brief, rebut, risk, checks, passed, steps, tiles, toUp, toDown, bars, wave: reportWave(bars) };
 }
 
-if (typeof module !== "undefined") module.exports = { buildStockReport, reportAfterBreak, reportWave, reportZigzag, REPORT_RULES };
+if (typeof module !== "undefined") module.exports = { buildStockReport, reportAfterBreak, reportWave, reportZigzag, REPORT_RULES, REPORT_CHECK };
