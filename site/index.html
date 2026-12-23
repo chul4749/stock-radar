@@ -8,10 +8,10 @@
 <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111317" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=20261223-one">
+<link rel="stylesheet" href="style.css?v=20261223-open">
 <link rel="icon" href="./favicon.ico?v=20261210" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" href="./favicon-32.png?v=20261210" sizes="32x32"><link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20261210" sizes="any"><link rel="apple-touch-icon" href="./apple-touch-icon.png?v=20261210" sizes="180x180">
-<link rel="stylesheet" href="discovery-detail.css?v=19">
-<link rel="stylesheet" href="stock-report.css?v=5">
+<link rel="stylesheet" href="discovery-detail.css?v=20">
+<link rel="stylesheet" href="stock-report.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -60,56 +60,78 @@
       <p class="hint" id="tab-hint"></p>
       <div id="cards"></div>
       <div id="excluded"></div>
-      <details class="rules">
-        <summary>필터 기준 보기</summary>
-        <div id="rules"></div>
-      </details>
+      <p class="hint">필터 기준과 용어 뜻은 <a href="#guide">기록 › 용어·기준</a>에 있습니다.</p>
     </section>
   </div>
 
   <div id="panel-turn" role="tabpanel" aria-labelledby="tab-turn" tabindex="0" hidden>
+    <nav class="rec-tabs" aria-label="시장 종류"><a href="#turn" aria-current="page">지금 시장</a><a href="#temp">지표</a><a href="#macro">금리·물가</a><a href="#refs">참고</a></nav>
+    <div class="rec" data-rec="turn">
     <section class="block" id="turn">
       <h2>지금 시장</h2>
       <div id="market-now"></div>
-      <details class="rules sec-fold"><summary>회복 단계 조건 보기</summary><div id="turn-body"></div></details>
-      <details class="rules sec-fold"><summary>장세 차트와 급락 신호 보기</summary><div id="regime-body"></div></details>
-      <details class="rules sec-fold"><summary>온도를 계산한 지표 보기</summary><div id="thermo"></div></details>
-      <details class="rules sec-fold"><summary>장세별 참고 규칙 <small>실제 기록으로 확인 안 됨</small></summary><div id="fit-body"></div></details>
-      <details class="rules sec-fold"><summary>내 지표 <small>EMA 9·21 + RSI 14 + MACD</small></summary><div id="tv-body"></div></details>
+      <h3 class="part">회복 단계 조건</h3>
+      <div id="turn-body"></div>
+      <h3 class="part">장세 차트와 급락 신호</h3>
+      <div id="regime-body"></div>
+      <h3 class="part">시장 온도</h3>
+      <div id="thermo"></div>
     </section>
-
+    </div>
+    <div class="rec" data-rec="temp" hidden>
     <section class="block" id="temp">
       <div class="h2row">
         <h2>국내 지표</h2>
-        <label class="opt"><input type="checkbox" id="exp-all"> 설명 항상 펼치기</label>
+        <label class="opt"><input type="checkbox" id="exp-all"> ⓘ 설명 모두 보기</label>
       </div>
       <p class="hint">숫자의 빨강·파랑은 오름·내림일 뿐 좋고 나쁨이 아니에요. 칸마다 붙은 <b>↑ 높을수록 좋음 / ↓ 낮을수록 좋음</b>을 보세요.</p>
       <div id="tiles" class="tiles"></div>
       <div id="summary" class="summary"></div>
-      <details class="rules sec-fold"><summary>미국 심리·자금·환율 지표 보기</summary><div id="tiles-us" class="tiles"></div></details>
-      <details class="rules sec-fold"><summary>금리·물가 추이와 발표 일정 보기</summary><div id="tiles-macro" class="tiles"></div></details>
+      <h3 class="part">미국 심리·자금·환율</h3>
+      <div id="tiles-us" class="tiles"></div>
     </section>
+    </div>
+    <div class="rec" data-rec="macro" hidden>
+    <section class="block" id="macro">
+      <h2>금리·물가 추이와 발표 일정</h2>
+      <div id="tiles-macro" class="tiles"></div>
+      <p class="hint">지표마다 무엇을 뜻하는지는 <a href="#guide">기록 › 용어·기준</a>에 있습니다.</p>
+    </section>
+    </div>
+    <div class="rec" data-rec="refs" hidden>
+    <section class="block" id="refs">
+      <h2>내 지표 <small class="h2s">EMA 9·21 + RSI 14 + MACD</small></h2>
+      <div id="tv-body"></div>
+      <h3 class="part">장세별 참고 규칙 <small>실제 기록으로 확인 안 됨</small></h3>
+      <div id="fit-body"></div>
+    </section>
+    </div>
   </div>
 
   <div id="panel-sectors" role="tabpanel" aria-labelledby="tab-sectors" tabindex="0" hidden>
+    <nav class="rec-tabs" aria-label="돈 흐름 종류"><a href="#sectors" aria-current="page">업종</a><a href="#themes">테마 ETF</a><a href="#managers">운용사</a></nav>
+    <div class="rec" data-rec="sectors">
     <section class="block" id="sectors">
       <h2>업종별 돈 흐름 <small class="h2s">최근 5일 기관+외국인</small></h2>
       <div id="sector-list"></div>
     </section>
-
+    </div>
+    <div class="rec" data-rec="themes" hidden>
     <section class="block" id="themes">
       <h2>테마별 ETF <small class="h2s">돈이 어디로 가나 → 어떤 ETF로</small></h2>
       <div id="theme-list"></div>
     </section>
-
+    </div>
+    <div class="rec" data-rec="managers" hidden>
     <section class="block" id="managers">
       <h2>운용사 방향 <small class="h2s">액티브 ETF가 사고판 종목</small></h2>
       <div id="mgr-body"></div>
     </section>
+    </div>
   </div>
 
   <div id="panel-record" role="tabpanel" aria-labelledby="tab-record" tabindex="0" hidden>
-    <nav class="rec-tabs" aria-label="기록 종류"><a href="#score">성적표</a><a href="#replay">급등 복기</a><a href="#research">연구</a></nav>
+    <nav class="rec-tabs" aria-label="기록 종류"><a href="#score">성적표</a><a href="#replay">급등 복기</a><a href="#research">연구</a><a href="#myths">속설</a><a href="#lab">실험</a><a href="#guide">용어·기준</a></nav>
     <div class="rec" data-rec="replay" hidden>
     <section class="block" id="replay">
       <h2>급등주 복기 <small class="h2s">미리 잡을 수 있었나</small></h2>
@@ -129,14 +151,22 @@
       <div id="research-body"></div>
     </section>
 
+    </div>
+    <div class="rec" data-rec="myths" hidden>
     <section class="block" id="myths">
       <h2>주식 속설 검증 <small class="h2s">연구 자료 · 심리 패턴이 실제로 맞았나</small></h2>
       <div id="myth-body"></div>
     </section>
 
+    </div>
+    <div class="rec" data-rec="lab" hidden>
+    <section class="block" id="lab">
+      <h2>실험 중인 비교 <small class="h2s">기록이 적어 아직 결론 없음</small></h2>
+      <div id="lab-body" class="folds"></div>
+    </section>
     <section class="block" id="discovery">
-      <details class="rules sec-fold" id="discovery-fold"><summary>골든크로스·20일선 돌파 종목 <small>살 신호로는 확인 안 됨</small></summary>
-      <p class="hint">2025.12~2026.12 기록 17,899건에서 이 신호가 난 종목은 5거래일 뒤 시장 평균보다 0.4%p 낮았습니다. 오른 종목은 100개 중 45개였습니다. 그래서 메뉴에서 빼고 여기에 기록으로만 둡니다.</p>
+      <h2>골든크로스·20일선 돌파 종목 <small class="h2s">살 신호로는 확인 안 됨</small></h2>
+      <p class="hint">2025.12~2026.12 기록 17,899건에서 이 신호가 난 종목은 5거래일 뒤 시장 평균보다 0.4%p 낮았습니다. 오른 종목은 100개 중 45개였습니다. 그래서 여기에 기록으로만 둡니다.</p>
       <div class="discovery-controls">
         <label>기간 <select id="discovery-period">
           <option value="day">기준일</option>
@@ -146,13 +176,13 @@
       </div>
       <p class="hint">코스피·코스닥 보통주에서 5·20일선 골든크로스 또는 종가의 20일선 상향 돌파를 찾습니다.</p>
       <div id="discovery-body" aria-live="polite"></div>
-      </details>
     </section>
 
-    <section class="block" id="glossary">
-      <details class="rules">
-        <summary>처음 보는 말 풀이 (용어 사전)</summary>
-        <dl class="gloss">
+    </div>
+    <div class="rec" data-rec="guide" hidden>
+    <section class="block" id="guide">
+      <h2>용어 사전</h2>
+      <div class="tile wide"><dl class="gloss">
           <dt>매물대</dt><dd>최근 어느 가격대에서 거래가 많았는지. 그 가격에 산 사람이 많다는 뜻이라, 지금 가격 위에 있으면 '본전 오면 팔자'는 물량(누르는 쪽, 저항), 아래에 있으면 이익 중인 물량(받치는 쪽, 지지)으로 봅니다. 종목 찾기 팝업에서 볼 수 있어요.</dd>
           <dt>처분 효과</dt><dd>사람들이 이익 난 주식은 빨리 팔고, 손해 난 주식은 본전이 될 때까지 오래 들고 가는 경향. 급등 직후 차익 매물이 나오고, 손해 구간 위쪽 가격대에서 매물이 쏟아지는 이유입니다.</dd>
           <dt>20일 평균선 (20일선)</dt><dd>최근 20일 종가의 평균을 이은 선. 주가가 이 선 위면 '요즘 오르는 중', 아래면 '요즘 내리는 중'으로 봅니다. 60일 평균선은 더 긴 흐름.</dd>
@@ -174,8 +204,19 @@
           <dt>초과 (지수 대비)</dt><dd>같은 기간 코스피·코스닥보다 얼마나 더 올랐나. +면 그냥 지수를 산 것보다 나았다는 뜻.</dd>
           <dt>증권사 리포트 / 목표가</dt><dd>증권사 애널리스트가 회사를 분석해 쓴 보고서. 목표가는 그들이 보는 적정 주가인데, 대체로 높게 잡히는 편이라 숫자보다 올렸는지·내렸는지가 더 중요합니다.</dd>
           <dt>공시 / DART</dt><dd>회사가 중요한 일을 법에 따라 알리는 것. DART는 그 공시를 모아 둔 금융감독원 사이트.</dd>
-        </dl>
-      </details>
+        </dl></div>
+    </section>
+    <section class="block" id="macro-words">
+      <h2>금리·물가 지표의 뜻</h2>
+      <div class="tile wide" id="macro-guide"></div>
+    </section>
+    <section class="block" id="glossary">
+      <h2>기업 정보에 나오는 말</h2>
+      <div class="tile wide"><ul class="finhelp" id="finhelp"></ul></div>
+    </section>
+    <section class="block" id="filter-rules">
+      <h2>필터 기준</h2>
+      <div class="tile wide rules" id="rules"></div>
     </section>
     </div>
   </div>
@@ -193,8 +234,8 @@
   </div>
 </dialog>
 <script src="stock-report.js?v=4"></script>
-<script src="stock-report-view.js?v=4"></script>
-<script src="discovery-detail.js?v=18"></script>
-<script src="app.js?v=20261223-one"></script>
+<script src="stock-report-view.js?v=5"></script>
+<script src="discovery-detail.js?v=19"></script>
+<script src="app.js?v=20261223-open"></script>
 </body>
 </html>

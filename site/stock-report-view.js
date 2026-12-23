@@ -58,7 +58,7 @@ function fillStockReport(root, rep, head) {
   const F = rep.byKey, chg = F.chg?.value, c = srTone(chg || "");
   root.querySelector(".sr-top").innerHTML = `${rep.alert ? `<div class="sr-alert" role="note"><b>⚠ ${esc(rep.alert.title)}</b><small>${esc(rep.alert.text)}</small></div>` : ""}<p class="sr-kick">종목 보고서 · ${ymd(rep.date).replaceAll(".", "-")}</p>
     <div class="sr-main"><div><h2>${head.name}${head.star || ""}</h2><p class="sr-sub">${head.sub}</p>
-      <p class="sr-price"><b><span data-discovery-price>${F.close ? F.close.value.replace("원", "") : "–"}</span>원</b>${chg ? `<span class="${c}">${c === "up" ? "▲" : c === "down" ? "▼" : ""} ${chg}</span>` : ""}<small>기준일 ${ymd(rep.date).replaceAll(".", "-")}</small>${refs(["close"])}</p></div>
+      <p class="sr-price"><b><span data-discovery-price>${F.close ? F.close.value.replace("원", "") : "–"}</span>원</b>${chg ? `<span class="${c}">${c === "up" ? "▲" : c === "down" ? "▼" : ""} ${chg}</span>` : ""}<small>기준일 ${ymd(rep.date).replaceAll(".", "-")} ${refs(["close"])}</small></p></div>
       <div class="sr-ver"><small>${rep.badge.label}</small><b class="${rep.badge.warn ? "warn" : ""}">${rep.badge.text}</b><small>${rep.badge.sub}</small></div></div>
     ${head.today ? `<p class="sr-today"><span>종가</span>${head.today}</p>` : ""}
     <div class="sr-line"><b>${rep.line}</b><small>근거 개수로 이후 주가를 맞히지 못했습니다(${REPORT_CHECK.day} 검증) · 뉴스는 반영하지 않음 · 매수·매도 권유가 아닙니다</small></div>

@@ -13,7 +13,7 @@ let preferredPriceView = "candles";
 function discoveryDetailShell() {
   return `<section class="discovery-detail" id="discovery-detail" aria-label="일봉·거래량과 공시">
     <section class="discovery-timeline discovery-filings" aria-label="주요 공시"></section>
-    <details class="discovery-more"><summary>골든크로스·볼린저밴드 차트 열기</summary>
+    <h3 class="sub">골든크로스·볼린저밴드 차트</h3>
     <p class="hint">2025.12~2026.12 기록에서 골든크로스가 난 종목은 5거래일 뒤 시장 평균보다 0.7%p 낮았습니다. 살 신호가 아니라 모양을 확인하는 용도입니다.</p>
     <div class="discovery-chart-card">
       <div class="discovery-toolbar" hidden>
@@ -40,7 +40,7 @@ function discoveryDetailShell() {
       <div class="discovery-chart-quote" hidden></div>
       <p class="discovery-chart-status">차트를 불러오는 중입니다.</p>
     </div>
-    <section class="discovery-timeline discovery-crosses" aria-label="골든크로스 기록"></section></details>
+    <section class="discovery-timeline discovery-crosses" aria-label="골든크로스 기록"></section>
   </section>`;
 }
 
@@ -93,7 +93,7 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts, catalogAvai
   const list = (items) => `<div class="discovery-event-list">${items.map((x) => x.html).join("")}</div>`;
   const filings = cards.filter((x) => x.filing), crosses = cards.filter((x) => !x.filing);
   root.querySelector(".discovery-filings").innerHTML = filings.length
-    ? list(filings.slice(0, 4)) + (filings.length > 4 ? `<details class="discovery-more"><summary>이전 공시 ${filings.length - 4}건 더 보기</summary>${list(filings.slice(4))}</details>` : "")
+    ? list(filings)
     : `<p class="hint">${catalogAvailable ? "저장된 주요 공시가 없습니다." : "공시 자료를 불러오지 못했습니다."}</p>`;
   root.querySelector(".discovery-crosses").innerHTML = crosses.length ? `<h3>골든크로스 기록</h3>${list(crosses)}` : "";
   return { signals, byDate };
@@ -104,7 +104,6 @@ function focusDiscoveryEvent(root, event) {
   const card = report.querySelector(`#${event.id}`);
   if (!card) return;
   selectReportTab(report, "risk");
-  for (let box = card.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   card.focus({ preventScroll: true });
   card.scrollIntoView({ block: "nearest", behavior: "instant" });
 }
@@ -645,9 +644,8 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, on
     ? ` · 일봉 ${candleCount}거래일${incomplete ? " · 일부 날짜는 종가만 표시" : ""}` : " · 종가만 확인됨";
   status.textContent = `${ymd(lastDay)} 마감${priceStatus}` +
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
-  // 접힌 칸에서는 폭이 0이라 차트가 찌그러진다 → 칸을 처음 열 때 그린다
-  const box = root.querySelector(".discovery-more:has(.discovery-chart-card)");
-  if (!box.open) await new Promise(open => box.addEventListener("toggle", open, { once: true }));
+  // 숨은 탭에서는 폭이 0이라 차트가 찌그러진다 → '위험과 공시' 탭을 처음 볼 때 그린다
+  while (root.isConnected && !root.offsetParent) await new Promise(shown => root.closest(".sr").addEventListener("report-tab", shown, { once: true }));
   if (!root.isConnected || !$("#detail").open) return;
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);

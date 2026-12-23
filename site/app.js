@@ -21,7 +21,7 @@ async function load(date) {
   state.data = await r.json();
   state.discovery = undefined;
   render();
-  if ($("#discovery-fold").open) loadDiscovery();
+  showDiscovery();
 }
 
 async function init() {
@@ -45,7 +45,6 @@ async function init() {
   } catch (e) {
     $("#cards").innerHTML = `<div class="empty">${esc(e.message || "데이터가 아직 없습니다")}</div>`;
   }
-  $("#discovery-fold").addEventListener("toggle", (e) => { if (e.target.open) loadDiscovery(); });
   $("#discovery-period").onchange = renderDiscovery;
   $("#discovery-watch").onchange = renderDiscovery;
   const ea = $("#exp-all");
@@ -228,28 +227,6 @@ document.addEventListener("click", (e) => {
   if (box) box.hidden = !box.hidden;
 });
 
-/* ---------------- 긴 기록은 소제목만 보이고 눌러서 펼치기 ---------------- */
-
-const openFolds = new Set();
-function foldSections(root) {
-  let box = null;
-  for (const el of [...root.children]) {
-    if (el.matches("h3.sub")) {
-      const key = el.firstChild.textContent.trim() + (el.querySelector("small")?.textContent.split(" ")[0] || "");
-      box = document.createElement("details");
-      box.className = "rules sec-fold";
-      box.open = openFolds.has(key);
-      box.addEventListener("toggle", (e) => { if (e.target === e.currentTarget) openFolds[e.target.open ? "add" : "delete"](key); });
-      const head = document.createElement("summary"), info = el.querySelector("button.info");
-      el.before(box);
-      if (info) { info.textContent = "ⓘ 설명"; box.append(info); }
-      head.innerHTML = el.innerHTML;
-      box.prepend(head);
-      el.remove();
-    } else if (box) box.append(el);
-  }
-}
-
 /* ---------------- 시장 온도계(게이지) ---------------- */
 
 function gauge(score) {
@@ -300,7 +277,7 @@ function renderThermo() {
     </div>
     ${infoBox("thermo")}
     <p class="hint">여러 지표를 하나로 묶은 보조 요약이에요. 판단은 아래 지표와 장세를 같이 보세요.${th.missing && th.missing.length ? ` 오늘 자료를 못 받아 빠진 지표: <b>${th.missing.map(esc).join(", ")}</b>` : ""}</p>
-    <details class="rules" open><summary>무엇으로 계산했나 (${th.parts.length}개 지표${th.missing && th.missing.length ? `, ${th.missing.length}개 빠짐` : ""})</summary><p class="hint">오른쪽은 각 지표를 0(공포)~100(탐욕) 점수로 바꾼 값이고, 막대 아래 작은 글씨가 지표의 원래 숫자입니다. 온도는 이 점수들의 평균인데, '코스피 20일 추세'와 '신고가 vs 신저가'는 둘 다 주가 하락을 보는 지표라 반 무게로 넣었습니다(급락장에서 공포 쪽으로 겹쳐 쏠리지 않게).${vixEx(th)}</p>${parts}</details>
+    <h3 class="sub">무엇으로 계산했나 <small>${th.parts.length}개 지표${th.missing && th.missing.length ? `, ${th.missing.length}개 빠짐` : ""}</small></h3><p class="hint">오른쪽은 각 지표를 0(공포)~100(탐욕) 점수로 바꾼 값이고, 막대 아래 작은 글씨가 지표의 원래 숫자입니다. 온도는 이 점수들의 평균인데, '코스피 20일 추세'와 '신고가 vs 신저가'는 둘 다 주가 하락을 보는 지표라 반 무게로 넣었습니다(급락장에서 공포 쪽으로 겹쳐 쏠리지 않게).${vixEx(th)}</p>${parts}
   </div>`;
 }
 
@@ -628,11 +605,11 @@ const MACRO_DESC = {
 };
 
 // 지금 판 한 줄 읽기 (숫자 대신 말로)
-function macroDesc(k) {
+const MACRO_GAP_DESC = `<div class="mdesc"><h4 class="sub">한미 금리차</h4><p>두 나라 기준금리의 차이.</p><p><b>상징</b> 돈은 이자를 더 주는 곳으로 가려는 성질이 있어서, 한국 금리가 미국보다 많이 낮을수록 달러로 바꿔 나가려는 힘(원화 약세)이 커진다고 봐요. 원화가 약해지면 외국인이 한국 주식을 파는 경우가 많아 국내 증시에 부담 요인으로 꼽혀요.</p><p><b>주의</b> 금리차만으로 환율이 정해지진 않아요(무역·경기·위험 회피 심리도 큼). 차이가 커져도 원화가 버틴 때도 많아요.</p></div>`;
+const macroGuide = () => MACRO_VIEW.filter(([k]) => MACRO_DESC[k]).map(([k, name]) => {
   const d = MACRO_DESC[k];
-  if (!d) return "";
-  return `<details class="mdesc"${state.expAll ? " open" : ""}><summary>📖 뜻·상징</summary><div class="exp"><p><b>무엇</b> ${esc(d[0])}</p><p><b>상징</b> ${esc(d[1])}</p><p><b>▲</b> ${esc(d[2])}</p><p><b>▼</b> ${esc(d[3])}</p></div></details>`;
-}
+  return `<div class="mdesc"><h4 class="sub">${name}</h4><p>${esc(d[0])} ${esc(d[1])}</p><p><b>▲</b>${esc(d[2])}</p><p><b>▼</b>${esc(d[3])}</p></div>`;
+}).join("") + MACRO_GAP_DESC;
 
 function macroRead(mc) {
   const out = [];
@@ -653,21 +630,20 @@ function macroTile(t) {
     const c1 = x.chg_1m == null ? "" : `${isRate ? "1달" : "지난달"} ${signed(x.chg_1m, 2, "%p")}`;
     const cy = x.chg_1y == null ? "" : ` · 1년 ${signed(x.chg_1y, 2, "%p")}`;
     return `<div class="mac"><div class="mh"><b>${name}</b> <small>${asof}</small></div><div class="mv">${num(x.value, 2)}%</div>` +
-      `<div class="s">${c1}${cy}${refTxt ? ` · ${refTxt}` : ""}</div>${macroChart(x, ref, "%")}<p class="interp">${esc(read(x))}</p>${macroDesc(k)}</div>`;
+      `<div class="s">${c1}${cy}${refTxt ? ` · ${refTxt}` : ""}</div>${macroChart(x, ref, "%")}<p class="interp">${esc(read(x))}</p></div>`;
   };
   const us = MACRO_VIEW.filter(([k]) => mc[k] && !k.startsWith("kr")).map(cell).join("");
   const kr = MACRO_VIEW.filter(([k]) => mc[k] && k.startsWith("kr")).map(cell).join("");
   // 한미 금리차: 한국 기준금리 − 미국 기준금리(상단)
   const gap = mc.kr_base && mc.fed ? mc.kr_base.value - mc.fed.value : null;
   const gapLine = gap == null ? "" : `<div class="krus"><p><b>한미 금리차</b> 한국 ${num(mc.kr_base.value, 2)}% − 미국 ${num(mc.fed.value, 2)}% = <b class="${cls(gap)}">${signed(gap, 2, "%p")}</b></p>` +
-    `<p class="interp">${gap < 0 ? "한국 금리가 미국보다 낮아요(역전)" : gap > 0 ? "한국 금리가 미국보다 높아요" : "두 나라 금리가 같아요"}</p>` +
-    `<details class="mdesc"><summary>📖 뜻·상징</summary><div class="exp"><p><b>무엇</b> 두 나라 기준금리의 차이.</p><p><b>상징</b> 돈은 이자를 더 주는 곳으로 가려는 성질이 있어서, 한국 금리가 미국보다 많이 낮을수록 달러로 바꿔 나가려는 힘(원화 약세)이 커진다고 봐요. 원화가 약해지면 외국인이 한국 주식을 파는 경우가 많아 국내 증시에 부담 요인으로 꼽혀요.</p><p><b>주의</b> 금리차만으로 환율이 정해지진 않아요(무역·경기·위험 회피 심리도 큼). 차이가 커져도 원화가 버틴 때도 많아요.</p></div></details></div>`;
+    `<p class="interp">${gap < 0 ? "한국 금리가 미국보다 낮아요(역전)" : gap > 0 ? "한국 금리가 미국보다 높아요" : "두 나라 금리가 같아요"}</p></div>`;
   const read = macroRead(mc);
   const readBox = read.length ? `<div class="mread"><b>지금 판 읽기</b><ul>${read.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : "";
   const cells = readBox + (us ? `<h4 class="sub">미국</h4><div class="macgrid">${us}</div>` : "") + (kr ? `<h4 class="sub">한국</h4>${gapLine}<div class="macgrid">${kr}</div>` : "");
   const ev = upcomingEvents(60);
   const evList = ev.length ? `<h4 class="sub">앞으로 60일 미국 발표 <small>한국 시각</small></h4><ul class="evlist">${ev.map((e) =>
-    `<li><span class="when">${evWhen(e.at)} <small>${evLeft(e.at)}</small></span><span class="what">${evName(e)}</span><details><summary>왜 중요?</summary><p class="exp">${esc(EV_DESC[e.kind])}</p></details></li>`).join("")}</ul>` : "";
+    `<li><span class="when">${evWhen(e.at)} <small>${evLeft(e.at)}</small></span><span class="what">${evName(e)}</span><p class="evwhy">${esc(EV_DESC[e.kind])}</p></li>`).join("")}</ul>` : "";
   return `<div class="tile wide"><div class="l">금리·물가 추이 (미국·한국) ${infoBtn("macro")}</div>${infoBox("macro")}${cells}${evList}` +
     `<p class="hint">금리는 최근 2년(주 1회), 물가·실업률은 최근 3년(월별). 보여 주기만 하고 온도 점수에는 넣지 않아요. 출처 FRED·연준·한국은행 ECOS.</p></div>`;
 }
@@ -916,11 +892,11 @@ function renderFilter() {
     const why = state.tab === "value"
       ? (f.value_total == null ? "이 날짜는 저평가 필터가 생기기 전 기록입니다." : "많이 떨어지면서도 이익이 버틴 종목이 없었습니다.")
       : `기사 걸린 종목 ${f.news_count.matched_3d}개 중 0개`;
-    $("#cards").innerHTML = tabRecord(state.tab) + changesBox() + `<div class="empty">이 날은 조건을 모두 통과한 종목이 없습니다.<br><small>${why}</small></div>`;
+    $("#cards").innerHTML = tabRecord(state.tab) + changesBox() + `<div class="empty">이 날은 조건을 모두 통과한 종목이 없습니다.<br><small>${why}</small></div>` + droppedBox();
     return;
   }
   const more = total > list.length ? `<p class="hint">통과 ${total}개 중 점수 상위 ${list.length}개 (나머지도 기록엔 모두 남김)</p>` : "";
-  $("#cards").innerHTML = tabRecord(state.tab) + changesBox() + list.map(card).join("") + more;
+  $("#cards").innerHTML = tabRecord(state.tab) + changesBox() + list.map(card).join("") + more + droppedBox();
 }
 
 function bars(daily) {
@@ -995,7 +971,7 @@ function renderToday() {
   }
   const tbl = (rs) => `<div class="today">${rs.map(([k, v]) => `<div class="tr"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("")}</div>`;
   $("#today-body").innerHTML = verdictBox() + (rows.length ? tbl(rows) : "") +
-    (more.length ? `<details class="rules"><summary>더 보기 — 장의 전환·테마·운용사</summary>${tbl(more)}</details>` : "") +
+    (more.length ? tbl(more) : "") +
     `<p class="hint">다른 탭의 내용을 모은 것입니다. 매수·매도 추천이 아닙니다.</p>`;
 }
 
@@ -1110,8 +1086,8 @@ function regimeTable(cur) {
     return x ? `<td class="${cls(x.excess)}">${signed(x.excess, 1, "%")}<small>${x.n}건</small></td>` : `<td class="na">–</td>`;
   };
   const rows = keys.map((k) => `<tr class="${k === cur ? "cur" : ""}"><th>${REGIME_NAME[k]} <small>${br[k].days}일</small></th>${["swing", "scalp", "value"].map((g) => cell(k, g)).join("")}</tr>`).join("");
-  return `<details class="rules"><summary>장세별 성적 전체 보기</summary><table class="score rgtbl"><thead><tr><th></th><th>스윙</th><th>단타</th><th>저평가</th></tr></thead><tbody>${rows}</tbody></table>` +
-    `<p class="hint">당시 장세가 저장된 실제 기록의 경우, 5일 뒤 소속 시장 대비 초과수익 평균입니다. 예전 성적표는 혼합 기록일 수 있습니다. 날짜가 적으면 우연이 크게 섞입니다.</p></details>`;
+  return `<h3 class="sub">장세별 성적</h3><table class="score rgtbl"><thead><tr><th></th><th>스윙</th><th>단타</th><th>저평가</th></tr></thead><tbody>${rows}</tbody></table>` +
+    `<p class="hint">당시 장세가 저장된 실제 기록의 경우, 5일 뒤 소속 시장 대비 초과수익 평균입니다. 예전 성적표는 혼합 기록일 수 있습니다. 날짜가 적으면 우연이 크게 섞입니다.</p>`;
 }
 
 function renderRegime() {
@@ -1130,7 +1106,7 @@ function renderRegime() {
     const f = rg.fit[g], [ic, lab] = FIT_TXT[f.grade], mm = mismatch(f.grade, regimeStat(rg.key, g));
     return `<li class="fit-${f.grade}"><div class="row"><b>${ic} ${TAB_NAME[g]}</b><span>${lab}</span></div><p><span class="rule">원리</span>${esc(f.why)}</p>` +
       `<small><span class="now">실제 기록</span>${regimeRecord(rg.key, g).replace(/^이 장세 기록:? ?/, "")}</small>${mm ? `<p class="mm">⚠ ${mm}</p>` : ""}` +
-      (f.evidence ? `<details class="ev"><summary>왜?</summary><p>${esc(f.evidence)}</p><small>근거: ${esc(f.source)}</small></details>` : "") + `</li>`;
+      (f.evidence ? `<p class="evi">${esc(f.evidence)} <small>근거: ${esc(f.source)}</small></p>` : "") + `</li>`;
   }).join("");
 
   const iv = rg.inverse, fi = rg.fit.inverse;
@@ -1140,7 +1116,7 @@ function renderRegime() {
     `<p>${esc(iv.text)}</p>${checkList(ivChecks)}` +
     `<small>하락 신호 ${iv.met}/${iv.checks.length}${iv.blockers.length ? ` · 추격 주의: ${iv.blockers.map(esc).join(", ")}` : ""}</small>` +
     (iv.next ? `<p class="next">${esc(iv.next)}</p>` : "") +
-    (fi.evidence ? `<details class="ev"><summary>왜?</summary><p>${esc(fi.evidence)}</p><small>근거: ${esc(fi.source)}</small></details>` : "") +
+    (fi.evidence ? `<p class="evi">${esc(fi.evidence)} <small>근거: ${esc(fi.source)}</small></p>` : "") +
     `<p class="prod">${INV_PRODUCTS}. 2배 상품은 출렁이는 장에서 지수가 제자리여도 손실이 쌓입니다.</p>${infoBox("inverse")}</li>`;
 
   box.innerHTML = head + why;
@@ -1176,6 +1152,9 @@ async function loadDiscovery() {
   state.discovery = scan;
   renderDiscovery();
 }
+
+// 신호 종목 기록은 연구 화면을 볼 때만 받는다
+const showDiscovery = () => { if ($("#discovery").offsetParent) loadDiscovery(); };
 
 function discoveryRow(row) {
   const money = (value) => value == null ? "–" : value >= 10000 ? eokText(value) : `${num(value, 2)}억 원`;
@@ -1219,11 +1198,11 @@ function renderDiscovery() {
     return;
   }
   const list = (items) => `<ul class="discovery-list">${items.map(discoveryRow).join("")}</ul>`;
-  const first = 12;
+  const first = 6;
   el.innerHTML = `<p class="hint">포착 ${num(rows.length)}종목 · 최근 포착일과 평균 거래대금 순<br>
     배수와 평균 거래대금은 발생일 직전 ${scan.baseline}거래일 기준입니다.${rows.some((row) => row.volume_ratio == null && row.value_ratio != null) ? " 거래량 자료가 없는 날은 거래대금 배수를 표시합니다." : ""}</p>
     ${list(rows.slice(0, first))}
-    ${rows.length > first ? `<details class="rules"><summary>나머지 ${num(rows.length - first)}종목 보기</summary>${list(rows.slice(first))}</details>` : ""}`;
+    ${rows.length > first ? `<h3 class="sub">그 밖의 종목 <small>${num(rows.length - first)}개</small></h3><p class="names">${rows.slice(first, 150).map((row) => `<button type="button" class="lnk" data-stock="${esc(row.code)}" data-discovery>${esc(row.name)}</button>`).join(" · ")}${rows.length > 150 ? ` 외 ${num(rows.length - 150)}종목` : ""}</p>` : ""}`;
 }
 
 /* ---------------- 관심 종목 (☆ 눌러 저장, 이 브라우저에만) ---------------- */
@@ -1350,17 +1329,6 @@ function valueCard(x) {
       <div><small>5일 기관+외국인</small><b class="${cls(x.flow5_eok)}">${signed(x.flow5_eok, 0, "억")}</b></div>
     </div>
     ${stopRow(x)}
-    ${cardMore(`${trackLine(x)}${rsLine(x)}
-    ${x.flow && x.flow.daily ? `<div class="l" style="font-size:12px;color:var(--sub)">최근 5일 기관+외국인 순매수 (억)</div>${bars(x.flow.daily)}` : ""}
-    ${stressLine(x)}
-    ${expLine(x.exp, true)}
-    ${exitBlock(x)}
-    ${scoreRow(x)}
-    <ul class="checks">${x.checks.map((c) => `<li><span>${esc(c.label)}</span><span>${esc(c.value)}</span></li>`).join("")}</ul>
-    ${wakeBlock(x.wake)}
-    ${reportBlock(x)}
-    ${qualityRow(x)}
-    ${news ? `<ul class="news">${news}</ul>` : `<p class="hint" style="margin:8px 0 0">최근 3일 관련 기사 없음</p>`}`)}
     ${detailBtn(x)}
   </article>`;
 }
@@ -1379,7 +1347,7 @@ function reportBlock(x) {
     <a href="https://m.stock.naver.com/research/company/${top.id}" target="_blank" rel="noopener">${esc(top.title)}</a>
     <small>${esc(top.broker)} ${ymd(top.date).slice(5)}${op ? ` · 의견 ${esc(op)}` : ""}</small>
     ${goal ? `<div class="goal">${goal}</div>` : ""}
-    ${d.summary ? `<details class="rsum"><summary>리포트 요약 보기</summary><p>${esc(d.summary)}</p></details>` : ""}
+    ${d.summary ? `<p class="rsum">${esc(d.summary)}</p>` : ""}
     ${more ? `<ul class="news">${more}</ul>` : ""}</div>`;
 }
 
@@ -1389,7 +1357,17 @@ function stopRow(x) {
   return (stop ? `<p class="stoprow">정리선 <b>${num(stop)}원</b> <small>지금보다 ${signed((stop / x.close - 1) * 100, 1, "%")}</small></p>` : "") +
     (es?.state === "pending" ? `<p class="earnwarn">⚠ ${esc(es.label)} 실적 발표 전 (${ymd(es.due).slice(5)}까지)</p>` : "");
 }
-const cardMore = (html) => `<details class="rules cardmore"><summary>걸린 조건·수급·정리선 자세히</summary>${html}</details>`;
+
+// 상세 화면의 '수급·재무' 맨 위: 후보로 걸린 조건과 정리선 (예전에는 카드 안에 접혀 있던 내용)
+function candidateReasons(x) {
+  const daily = x.flow?.daily, news = newsList(x.news);
+  return `<h3 class="sub">후보로 걸린 조건</h3>
+    <ul class="checks">${x.checks.map((c) => `<li><span>${esc(c.label)}</span><span>${esc(c.value)}</span></li>`).join("")}</ul>
+    ${trackLine(x)}${scoreRow(x)}
+    ${daily ? `<h3 class="sub">최근 5일 기관+외국인 순매수 <small>억</small></h3>${bars(daily)}` : ""}
+    ${qualityRow(x)}${stressLine(x)}${exitBlock(x)}${rsLine(x)}${wakeBlock(x.wake)}${reportBlock(x)}
+    <h3 class="sub">최근 뉴스·공시</h3>${news ? `<ul class="news">${news}</ul>` : `<p class="hint">최근 3일 관련 기사 없음</p>`}`;
+}
 
 // 언제 정리할지 + 이번 실적 시즌 발표 여부
 function exitBlock(x) {
@@ -1493,14 +1471,19 @@ function changesBox() {
   if (!ch) return "";
   if (!ch.prev_date) return `<div class="chg"><small>어제와 비교: 전 기록이 없어 비교할 수 없어요.</small></div>`;
   const c = ch.counts || {}, pd = ymd(ch.prev_date).slice(5);
-  const why = (d) => d.why === "rank" ? `<span class="na">순위 밖으로 밀림</span> — 오늘 ${d.rank}위 (조건은 여전히 통과)`
-    : d.why === "filter" ? `<span class="down">조건 깨짐</span>: ${d.broken.map(esc).join(" · ")}`
-    : `<span class="na">추적 불가</span> (오늘 자료가 없거나 깨진 조건을 못 찾음)`;
-  const px = (d) => d.close && d.prev_close ? ` <small>· ${pd} 마감 ${num(d.prev_close)}원 → 오늘 ${num(d.close)}원 (${signed((d.close / d.prev_close - 1) * 100, 1, "%")})</small>` : "";
-  const list = (ch.dropped || []).map((d) => `<li><b>${esc(d.name || d.code)}</b> <small>${pd} ${d.prev_rank}위</small><br>${why(d)}${px(d)}${d.score ? `<br>${causeList(d.score)}` : ""}${d.first !== undefined ? `<br>${firstLine(d.first, d.why === "rank" ? true : d.why === "filter" ? false : null)}` : ""}</li>`).join("");
   return `<div class="chg"><div class="row"><b>${pd}와 비교</b><small>화면 상위 10개 기준${ch.gap ? " · 바로 전 영업일 기록이 없어 그 전 기록과 비교" : ""}</small></div>
-    <p>새로 들어옴 <b>${c.new ?? 0}</b> · 유지 <b>${c.kept ?? 0}</b> · 빠짐 <b>${c.dropped ?? 0}</b></p>
-    ${list ? `<details class="rules"><summary>빠진 종목 ${ch.dropped.length}개 — 왜 빠졌나</summary><ul class="plain drop">${list}</ul></details>` : ""}</div>`;
+    <p>새로 들어옴 <b>${c.new ?? 0}</b> · 유지 <b>${c.kept ?? 0}</b> · 빠짐 <b>${c.dropped ?? 0}</b></p></div>`;
+}
+
+// 카드 목록 아래: 전에는 있었는데 오늘 빠진 종목과 그 이유
+function droppedBox() {
+  const ch = state.data.filter.changes?.[state.tab];
+  if (!ch?.dropped?.length) return "";
+  const pd = ymd(ch.prev_date).slice(5);
+  const why = (d) => d.why === "rank" ? `순위 밖으로 밀림, 오늘 ${d.rank}위`
+    : d.why === "filter" ? `<span class="down">조건 깨짐</span> ${d.broken.map(esc).join(" · ")}` : "오늘 자료가 없거나 깨진 조건을 못 찾음";
+  return `<h3 class="sub">${pd}에서 빠진 종목 <small>${ch.dropped.length}개</small></h3><div class="tile wide"><ul class="plain drop">${ch.dropped.map((d) =>
+    `<li><b>${esc(d.name || d.code)}</b> <small>${pd} ${d.prev_rank}위${d.close && d.prev_close ? ` · 그 뒤 ${signed((d.close / d.prev_close - 1) * 100, 1, "%")}` : ""}</small><br>${why(d)}</li>`).join("")}</ul></div>`;
 }
 
 
@@ -1602,7 +1585,7 @@ function scoreRow(x) {
   // 강도: 지금까지 이 탭 후보들 중 몇 % 위치인지 (탭끼리 같은 0~100 눈금). 예전 기록엔 없어서 1위 대비로 대신
   if (x.score_pct != null) {
     return `<div class="scorerow"><div class="row"><span>오늘 ${i + 1}위/${total} ${infoBtn("score_" + state.tab)}</span><small>조건에 걸린 정도 ${x.score_pct}/100</small></div>
-      <small class="f">점수가 높다고 더 오르지는 않았습니다. <details class="calc"><summary>계산 보기</summary>${raw}</details></small>${infoBox("score_" + state.tab)}</div>`;
+      <small class="f">점수가 높다고 더 오르지는 않았습니다. ${raw}</small>${infoBox("score_" + state.tab)}</div>`;
   }
   const top = list[0].score || 1, rel = Math.round((x.score / top) * 100);
   return `<div class="scorerow"><div class="row"><span>오늘 ${i + 1}위/${total} ${infoBtn("score_" + state.tab)}</span><small>1위 대비 ${rel}%</small></div>` +
@@ -1617,7 +1600,7 @@ function card(x) {
   const nums = state.tab === "swing"
     ? [["5일 기관+외국인", `<span class="${cls(both5)}">${signed(both5, 0, "억")}</span>`],
        ["연속 순매수", `${fl.streak}일`],
-       ["외국인 지분율", x.quality && x.quality.fratio != null ? `${num(x.quality.fratio, 1)}% <small style="display:inline;font-size:11px" class="${cls(x.quality.fratio_chg)}">${signed(x.quality.fratio_chg, 2, "p")}</small>` : "–"]]
+       ["외국인 지분율", x.quality && x.quality.fratio != null ? `${num(x.quality.fratio, 1)}% <small style="display:inline;font-size:12px" class="${cls(x.quality.fratio_chg)}">${signed(x.quality.fratio_chg, 2, "p")}</small>` : "–"]]
     : [["거래대금", `${num(x.value_eok, 0)}억`],
        ["평소 대비", `${num(x.value_mult, 1)}배`],
        ["오늘 기관+외국인", `<span class="${cls(bothToday)}">${signed(bothToday, 0, "억")}</span>`]];
@@ -1627,15 +1610,6 @@ function card(x) {
     ${whyLine(x)}
     <div class="nums">${nums.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>
     ${stopRow(x)}
-    ${cardMore(`${trackLine(x)}${rsLine(x)}
-    <div class="l" style="font-size:12px;color:var(--sub)">최근 5일 기관+외국인 순매수 (억)</div>
-    ${bars(fl.daily)}
-    ${exitBlock(x)}
-    ${scoreRow(x)}
-    ${qualityRow(x)}
-    <ul class="checks">${x.checks.map((c) => `<li><span>${esc(c.label)}</span><span>${esc(c.value)}</span></li>`).join("")}</ul>
-    ${reportBlock(x)}
-    <ul class="news">${news}</ul>`)}
     ${detailBtn(x)}
   </article>`;
 }
@@ -1644,24 +1618,13 @@ function card(x) {
 function scoreCheckTable(chk, verified) {
   if (!chk) return "";
   const horizon = (g) => verified ? ({ scalp: "1", swing: "5", value: "20" })[g] : "5";
-  const rows = ["swing", "scalp", "value"].filter((g) => chk[g]).map((g) => {
-    const c = (h) => {
-      const x = (chk[g][h] || {})[horizon(g)];
-      return x ? `<td><b class="${cls(x.excess)}">${signed(x.excess, 1, "%p")}</b><br><small>상승 ${x.win}% · ${x.n}건</small></td>` : `<td class="na">–</td>`;
-    };
-    const hi = (chk[g].hi || {})[horizon(g)], lo = (chk[g].lo || {})[horizon(g)];
-    const gap = hi && lo && hi.excess != null && lo.excess != null ? hi.excess - lo.excess : null;
-    const verdict = gap == null ? "–" : Math.min(hi.n, lo.n) < 30 ? "기록 부족" : gap > 0 ? "위쪽 수치가 높음 (참고)" : gap < 0 ? "아래쪽 수치가 높음 (참고)" : "같음";
-    return `<tr><th>${TAB_NAME[g]} · ${horizon(g)}일</th>${c("hi")}${c("lo")}<td><small>${verdict}</small></td></tr>`;
-  }).join("");
   const groups = ["swing", "scalp", "value"].filter((g) => chk[g]).map((g) => {
     const hi = (chk[g].hi || {})[horizon(g)], lo = (chk[g].lo || {})[horizon(g)];
     const n = Math.min(hi ? hi.n : 0, lo ? lo.n : 0);
     return { label: TAB_NAME[g] + " · " + horizon(g) + "일", sub: n < 30 ? "⚠ 기록 적음" : `${num(n)}건씩`, bars: [hi && { v: hi.excess }, lo && { v: lo.excess, base: true }].filter(Boolean) };
   });
   return `<h3 class="fit-h">점수가 쓸모 있나</h3><div class="tile wide"><div class="chart-cap">${kindTag(true)}${verified ? "실제 기록만 · 당시 저장 점수 기준" : "이전 집계 · 전체 기록 섞임"} — 점수 높은 절반(색)과 낮은 절반(회색)의 지수 대비 성적</div>
-    ${colBars(groups, { vs: "지수보다 더 번(덜 번) %", legend: [["점수 위 절반", "up"], ["아래 절반", "faint"]] })}${asTable(`<table class="score">
-    <thead><tr><th></th><th>점수 위 절반</th><th>아래 절반</th><th></th></tr></thead><tbody>${rows}</tbody></table>`)}</div>
+    ${colBars(groups, { vs: "지수보다 더 번(덜 번) %", legend: [["점수 위 절반", "up"], ["아래 절반", "faint"]] })}</div>
     <p class="hint">화면에 표시된 후보를 같은 날 비교한 참고 수치예요. 동점·중앙값은 제외하며, 건수가 많아도 같은 날 시장 움직임의 영향을 함께 받으므로 우위가 입증된 것은 아니에요.</p>`;
 }
 
@@ -1683,15 +1646,6 @@ function renderScore() {
   }
   const displayStats = sc.extra?.validation_ver === 2 ? (sc.extra.live_stats || {}) : sc.stats;
   const hs = sc.horizons || [1, 5, 20];
-  const rows = ["swing", "scalp", "value", ...(displayStats.mgr ? ["mgr"] : [])].map((g) => {
-    const st = displayStats[g] || {};
-    const cells = hs.map((h) => {
-      const s = st[String(h)];
-      if (!s) return `<td class="na">–</td>`;
-      return `<td><b class="${cls(s.avg)}">${signed(s.avg, 1, "%")}</b><br><small>상승 ${s.win}% · 초과 <span class="${cls(s.excess)}">${signed(s.excess, 1, "%p")}</span> · ${s.n}건${s.ex_n != null && s.ex_n !== s.n ? " (지수 " + s.ex_n + "건)" : ""}</small></td>`;
-    }).join("");
-    return `<tr><th>${TAB_NAME[g]}${g === "mgr" ? "<br><small>2곳 이상</small>" : ""}</th>${cells}</tr>`;
-  }).join("");
   const minN = Math.min(...["swing", "scalp", "value"].map((g) => ((displayStats[g] || {})["5"] || { n: 0 }).n));
   const warn = minN < 30 ? `<p class="hint">기록이 ${sc.extra?.validation_ver === 2 ? sc.extra.origins.live : sc.days}일치뿐이라 아직 기록이 적습니다 (30건이 안 되는 칸이 있음). 지금 숫자는 우연일 수 있으니 참고만 하세요.</p>` : "";
   const recent = (sc.extra?.validation_ver === 2 ? (sc.extra.live_recent || []) : (sc.recent || [])).filter((e) => e.r1 != null && (sc.extra?.validation_ver !== 2 || sc.origins?.[e.date] === "live")).slice(0, 15).map((e) =>
@@ -1712,27 +1666,15 @@ function renderScore() {
   const sTake = ranked.length ? `${scoreH}일 뒤 지수 대비 평균은 ${ranked.map(([g, x]) => `${TAB_NAME[g]} ${signed(x.excess, 1, "%p")}`).join(", ")}입니다. 2026.12.23 검증에서 이 차이는 우연과 구분되지 않았습니다.` : "";
   $("#scorecard").innerHTML = how + bf + `<p class="hint kdleg">${kindTag(false)} = 그 종목 주가가 실제로 오르내린 % · ${kindTag(true)} = 같은 기간 지수나 다른 종목보다 몇 % 더(덜) 올랐나 (숫자 아래에 무엇과 비교했는지 적혀 있어요)</p>` + take(sTake) + `<div class="tile wide"><div class="chart-cap">${kindTag(true)}후보에 걸린 다음 날 아침에 사서 N일 뒤 팔았다면, 그냥 코스피·코스닥을 산 것보다 몇 % 더 벌었나</div>
       <div class="seg" role="tablist">${hs.map((h) => `<button type="button" data-scoreh="${h}" aria-selected="${h === scoreH}">${h}일 뒤</button>`).join("")}</div>
-      ${bars}${asTable(`<table class="score">
-      <thead><tr><th></th>${hs.map((h) => `<th>${h}일 뒤</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`)}</div>${warn}
+      ${bars}</div>${warn}
     <div class="folds">${scoreCheckTable(sc.score_check, sc.extra?.validation_ver === 2)}
     ${stopTable(sc.stops)}
     ${themeScoreTable(sc.themes)}
     ${moverScoreTable(sc.movers)}
     ${featureTable(sc.features)}
     ${originBlock(sc)}</div>
-    <details class="rules sec-fold"><summary>실험 중인 비교 <small>기록이 적어 아직 결론 없음</small></summary><div class="folds">
-    ${shadowBlock(sc.extra)}
-    ${periodBlock(sc.extra)}
-    ${exitResearchBlock(sc)}
-    ${scopeBlock(sc.extra)}
-    ${rsScoreBlock(sc.extra)}
-    ${multBlock(sc.extra)}
-    ${volBlock(sc.extra)}</div></details>
-    ${recent ? `<details class="rules"><summary>최근 기록 보기</summary><table class="score recent"><thead><tr><th>날짜</th><th>구분</th><th style="text-align:left">종목</th>${hs.map((h) => `<th>${h}일</th>`).join("")}</tr></thead><tbody>${recent}</tbody></table></details>` : ""}`;
-  const lab = $("#scorecard > details");
-  lab.open = openFolds.has("실험");
-  lab.addEventListener("toggle", (e) => { if (e.target === lab) openFolds[lab.open ? "add" : "delete"]("실험"); });
-  document.querySelectorAll("#scorecard .folds").forEach(foldSections);
+    ${recent ? `<h3 class="sub">최근 기록</h3><div class="tile wide"><table class="score recent"><thead><tr><th>날짜</th><th>구분</th><th style="text-align:left">종목</th>${hs.map((h) => `<th>${h}일</th>`).join("")}</tr></thead><tbody>${recent}</tbody></table></div>` : ""}`;
+  $("#lab-body").innerHTML = [shadowBlock, periodBlock, exitResearchBlock, scopeBlock, rsScoreBlock, multBlock, volBlock].map((block) => block(block === exitResearchBlock ? sc : sc.extra)).join("");
 }
 
 // 판정 문구 (성적표 비교): few = 30건 미만, none = 차이가 운으로도 나올 폭 안
@@ -1768,7 +1710,7 @@ function shadowBlock(ex) {
   return `<h3 class="sub">새 점수 실험 <small>실제 순위에는 미반영</small></h3>
     <p class="hint">같은 날 전체 후보에서 각각 상위 절반(최대 10개)을 뽑아 시장 지수 대비 수익률을 비교합니다. 실험 점수: 단타는 과열·시장 대비 힘, 스윙은 순매수 상한·지속성·상대강도, 저평가는 가치와 주목 신호. 누락 후보가 있는 날은 제외하며 날짜별 평균을 비교합니다. 보유기간은 겹칠 수 있어 실거래 성적이 아닙니다.</p>
     ${rows("forward")}
-    <details class="rules"><summary>공식 수립 전 기록 및 재계산 탐색 결과</summary>${rows("exploratory")}<p class="hint">이 결과는 가설 탐색용이며 새로운 점수의 효과를 입증하지 않습니다.</p></details>
+    <h4>공식 수립 전 기록과 재계산 탐색 결과</h4>${rows("exploratory")}<p class="hint">이 결과는 가설 탐색용이며 새로운 점수의 효과를 입증하지 않습니다.</p>
     <p class="hint">새 공식 적용 이후 실제 기록만 검증용입니다. 결과가 쌓여도 자동 교체하지 않습니다. 60·120일 검증은 시가·종가를 장기간 축적한 뒤 표시합니다.</p>`;
 }
 
@@ -1855,7 +1797,6 @@ function exitResearchBlock(sc) {
   const n = data?.stop?.n || 0;
   const benchN = data?.stop?.bench_n || 0;
   const metricValue = s => metric === "cost05" ? s.avg - (0.5 - r.cost) : metric === "cost10" ? s.avg - (1.0 - r.cost) : s[metric];
-  const val = (s, k) => s[k] == null ? "–" : signed(s[k], 1, "%");
   const metricLabel = metrics.find(([k]) => k === metric)?.[1];
   const values = data ? Object.entries(r.strategies).filter(([k]) => data[k]).map(([k,label]) => {
     const s = data[k];
@@ -1863,10 +1804,6 @@ function exitResearchBlock(sc) {
       base: k === "stop", sub: k === "hold" || k === "stop" ? `${s.n}건` :
       `감지 ${s.signals}건 · 성과 달라짐 ${s.changed}건${s.signals < 30 ? " · 근거 부족" : ""}`};
   }) : [];
-  const counts = data ? Object.entries(r.strategies).filter(([k]) => data[k]).map(([k,label]) => {
-    const s = data[k];
-    return `<tr><th>${esc(label)}</th><td>${val(s,"avg")}<br><small>정리선 대비 ${val(s,"vs_stop")}</small></td><td>${val(s,"low10")}<br><small>낙폭 ${num(s.dd,1)}%</small></td><td>${s.signals}/${s.wave_fills}<br><small>추적 ${s.trail_fills} · 확장 ${s.fib1}/${s.fib2}</small></td></tr>`;
-  }).join("") : "";
   const headline = !n ? "완료된 거래가 아직 없습니다." : n < 30 ? "거래 자체가 30건 미만 — 아직 판단하기 이릅니다." :
     `신규 감지 ${data.new.signals}건 / ${n}건${data.new.signals < 30 ? " — 발동 표본 부족, 신규 규칙 채택 보류" : " — 관찰 결과, 규칙 자동 교체 없음"}`;
   const excluded = r.excluded || {};
@@ -1875,13 +1812,12 @@ function exitResearchBlock(sc) {
       <div class="exit-research-selects">${choice("origin","기록",origins)}${choice("group","후보",groups)}${choice("horizon","보유 기간",[["5","5거래일"],["20","20거래일"]])}${choice("metric","비교 지표",metrics)}</div>
       ${take(headline)}
       ${n ? `<div class="chart-cap">${esc(metricLabel)} · 동일 ${n}건 / ${data.stop.days}일 · 비용 ${r.cost}%${benchN < n && metric === "excess" ? ` · 지수 확보 ${benchN}건만` : ""}</div>
-        ${values.some(x=>x.v!=null) ? divBars(values,{vs:metric === "dd" || metric === "giveback" ? "낙폭(0에 가까울수록 적음)" : "거래 수익률",axis:["불리","유리"]}) : '<p class="hint">이 지표를 계산할 수 있는 거래가 없습니다. 다른 지표를 선택하세요.</p>'}
-        ${asTable(`<table class="score exit-research-table"><thead><tr><th>전략</th><th>평균</th><th>하위10%</th><th>감지/절반·부분 체결</th></tr></thead><tbody>${counts}</tbody></table>`)}` : ""}
-      <details class="rules"><summary>계산 기준·제외 기록</summary>
+        ${values.some(x=>x.v!=null) ? divBars(values,{vs:metric === "dd" || metric === "giveback" ? "낙폭(0에 가까울수록 적음)" : "거래 수익률",axis:["불리","유리"]}) : '<p class="hint">이 지표를 계산할 수 있는 거래가 없습니다. 다른 지표를 선택하세요.</p>'}` : ""}
+      <div class="rules"><h3>계산 기준·제외 기록</h3>
         <p>모두 같은 후보·진입일·만기와 기존 고정 정리선을 사용(단순 보유 제외). 신규 3파는 차트와 같은 수집기 신호입니다. 종가로 확인하고 다음 유효 시가에 매도, 만기 종가 청산. 확장가도 종가 도달 뒤 체결. ATR 보호선은 고점 종가 − ATR14×2이며 내려가지 않아요.</p>
         <p>실제 기록/재계산은 분리. 같은 탭·종목의 기간 중복은 기록 구분별로 제거(전체 표본 기준 ${excluded.duplicate || 0}건), 기간 미완료(${excluded.not_mature || 0}건), 가격 단절(${excluded.price_break || 0}건), 기타 자료·정리선 부족(${["no_price","no_history","price_mismatch","no_stop","warmup"].reduce((a,k)=>a+(excluded[k]||0),0)}건). 차트 캐시에 없는 종목은 제외되어 생존 편향 가능. 제외 건수는 5일·20일 합계.</p>
         <p>낙폭은 현금+잔량의 종가 및 실제 체결 시가 기준(계좌 전체 아님). 최고 수익 반납폭은 만기까지 단순 보유 시 최고 종가 수익과 실현 수익의 차이. 매도 후 추가 상승은 첫 부분 체결가 대비 만기까지 최고 종가의 상승폭. 발동 거래 비교는 각각의 발동 표본이 달라 전체 성과와 함께 확인. 거래 비용은 왕복 ${r.cost}%p 고정(0.5%·1.0%는 비용만 바꾼 민감도), 슬리피지·거래 불가·세금 차이는 별도 미반영. 소표본 과최적화 방지를 위해 기본 전략은 자동 변경하지 않습니다.</p>
-      </details>
+      </div>
     </div></section>`;
 }
 
@@ -1906,13 +1842,6 @@ function stopTable(st) {
   if (!st) return "";
   const gs = ["swing", "scalp", "value"].filter((g) => st[g] && st[g]["5"] && st[g]["5"].hold);
   if (!gs.length) return "";
-  const rows = gs.map((g) => {
-    const a = st[g]["5"];
-    const c = (x) => `<td><b class="${cls(x.excess)}">${signed(x.excess, 1, "%p")}</b><br><small>이긴 ${x.win}% · 나쁜 10% ${signed(x.low10, 1, "%")} · 최대 하락 ${num(x.dd, 1)}% · ${x.n}건</small></td>`;
-    const gap = a.stop.excess != null && a.hold.excess != null ? a.stop.excess - a.hold.excess : null;
-    const verdict = gap == null ? "–" : a.hold.n < 30 ? "기록 부족" : gap > 0.5 ? "지키는 게 나음" : gap < -0.5 ? "들고 있는 게 나음" : "차이 없음";
-    return `<tr><th>${TAB_NAME[g]}</th>${c(a.hold)}${c(a.stop)}<td><small>${a.hit}% 정리${a.fill_gap != null ? `<br>정리선보다 ${signed(a.fill_gap, 1, "%")}에 팔림` : ""}<br>${verdict}</small></td></tr>`;
-  }).join("");
   const pair = (key, lab) => colBars(gs.map((g) => {
     const a = st[g]["5"];
     return { label: TAB_NAME[g], sub: a.hold.n < 30 ? "⚠ 기록 적음" : `${num(a.hold.n)}번`, bars: [{ v: key === "dd" ? -a.hold.dd : a.hold[key], base: true }, { v: key === "dd" ? -a.stop.dd : a.stop[key] }] };
@@ -1924,8 +1853,7 @@ function stopTable(st) {
       return { label: TAB_NAME[g], sub: `${a.hold.n < 30 ? "⚠ 기록 적음 · " : ""}100번 중 ${a.hit}번 정리됨`, bars: [{ v: a.hold.excess, base: true }, { v: a.stop.excess }] };
     }), { vs: "지수보다 더 번(덜 번) %", legend: [["그냥 5일 들고 있기", "faint"], ["정리선 지키기", "up"]] })}
     <div class="chart-cap">${kindTag(false)}가장 나빴던 10% 거래의 평균 — 덜 깊으면(0에 가까우면) 큰 손실을 더 잘 막은 것</div>${pair("low10", "주가가 오른(내린) %, 비용 뺌")}
-    <div class="chart-cap">${kindTag(false)}거래 하나 동안 가장 깊이 빠진 폭의 평균 (마감 가격 기준, 거래별 — 계좌 전체 최대 손실이 아님)</div>${pair("dd", "빠진 폭 %")}
-    ${asTable(`<table class="score"><thead><tr><th></th><th>그냥 5일 들고 있기</th><th>정리선 지키기</th><th></th></tr></thead><tbody>${rows}</tbody></table>`)}</div>
+    <div class="chart-cap">${kindTag(false)}거래 하나 동안 가장 깊이 빠진 폭의 평균 (마감 가격 기준, 거래별 — 계좌 전체 최대 손실이 아님)</div>${pair("dd", "빠진 폭 %")}</div>
     <p class="hint">정리선 = 카드마다 적힌 가격(걸린 날 값으로 고정). 깨진 다음 날 거래가 없으면 거래되는 첫 날 아침 가격으로, 끝날까지 못 팔면 끝날 마감 가격으로 셈해요 — 빈 자료가 유리한 가격이 되지 않게. 보유 중 권리락·분할로 가격이 끊긴 거래는 양쪽 모두에서 뺐어요.</p>${w3StopChart(st)}`;
 }
 
@@ -1937,7 +1865,7 @@ function moverScoreTable(mv) {
     <div class="zb-lab"><span>미리(성공) ${mv.early}%</span><span>당일·뒤늦게 ${mv.sameday + (mv.late || 0)}%</span><span>놓침 ${mv.missed}%</span></div>
     ${mv.signals.length ? `<table class="score" style="margin-top:8px"><thead><tr><th>급등 전에 먼저 보인 신호</th><th>급등주 중</th><th>평균</th></tr></thead><tbody>
     ${mv.signals.map((r) => `<tr><th>${esc(r.label)}</th><td>${r.pct}%</td><td>${num(r.lead, 1)}일 먼저</td></tr>`).join("")}</tbody></table>` : ""}</div>
-    <p class="hint">우리 자료는 장 마감 뒤에 나오니 '미리 잡음'(급등 전날까지 후보)만 실제로 살 수 있었던 경우예요. 급등주 대부분에 먼저 보인 신호가 있고, 아래 연구의 '어떤 신호가 급등을 앞섰나'에서도 평소보다 자주 급등했다면 그 신호를 조건에 넣을 근거가 됩니다.</p>`;
+    <p class="hint">우리 자료는 장 마감 뒤에 나오니 '미리 잡음'(급등 전날까지 후보)만 실제로 살 수 있었던 경우예요. 급등주 대부분에 먼저 보인 신호가 있고, '연구' 화면의 '어떤 신호가 급등을 앞섰나'에서도 평소보다 자주 급등했다면 그 신호를 조건에 넣을 근거가 됩니다.</p>`;
 }
 
 // 테마 판정별로 대표 ETF를 그날 종가에 샀다면 (KODEX 200 대비)
@@ -1950,15 +1878,11 @@ function themeScoreTable(ts) {
   return `<h3 class="sub">테마 판정별 성적 <small>대표 ETF, KODEX 200 대비</small></h3>
     <div class="tile wide"><div class="chart-cap">${kindTag(true)}테마 판정이 나온 뒤 5일 동안, 대표 ETF가 KODEX 200(대형주 묶음)보다 몇 % 더 벌었나</div>
     ${divBars(Object.keys(NAME).filter((k) => ts[k] && ts[k]["5"]).map((k) => ({ label: NAME[k], v: ts[k]["5"].excess, n: ts[k]["5"].n,
-      sub: `${num(ts[k]["5"].n)}건${ts[k]["20"] ? ` · 20일 뒤 ${signed(ts[k]["20"].excess, 1, "%")}` : ""}` })), { axis: ["못함", "나음"], vs: "대형주보다" })}
-    ${asTable(`<table class="score"><thead><tr><th></th><th>5일 뒤</th><th>20일 뒤</th></tr></thead><tbody>${rows}</tbody></table>`)}</div>
+      sub: `${num(ts[k]["5"].n)}건${ts[k]["20"] ? ` · 20일 뒤 ${signed(ts[k]["20"].excess, 1, "%")}` : ""}` })), { axis: ["못함", "나음"], vs: "대형주보다" })}</div>
     <p class="hint">그날 종가에 테마의 첫 번째 ETF를 샀다면 KODEX 200보다 얼마나 더 벌었는지입니다. '돈이 먼저 들어오는 중'이 앞서야 이 판정이 쓸모 있습니다.</p>`;
 }
 
 /* ---------------- 그림 부품 (표 대신 한눈에) ---------------- */
-
-// 표는 접어서 남겨 둠 (숫자를 직접 보고 싶을 때)
-const asTable = (html, label = "숫자 표로 보기") => html ? `<details class="hold numtbl"><summary>${label}</summary>${html}</details>` : "";
 
 // 그림 제목 앞 종류 표시: 주가 자체가 오르내린 값인지, 무엇과 비교해 더(덜) 오른 값인지
 const kindTag = (rel) => rel ? `<span class="kd rel">비교</span>` : `<span class="kd abs">주가 변화</span>`;
@@ -2093,22 +2017,16 @@ function renderReplay() {
   if (!el) return;
   if (!rp) { el.innerHTML = `<div class="empty">이 날짜는 복기 자료가 없습니다.</div>`; if ($("#research-body")) $("#research-body").innerHTML = ""; return; }
   const v = rp.validation;
-  const vtable = v ? `<table class="score"><thead><tr><th>신호</th><th>급등한 종목 (100개 중)</th><th>평소의 몇 배</th></tr></thead><tbody>
-    <tr><th>아무 신호 없이 (평소)</th><td>${num(v.base, 1)}%</td><td><small>${num(v.base_n)}건</small></td></tr>
-    ${v.rows.map((r) => `<tr><th>${esc(r.label)}</th><td>${r.rate == null ? "–" : num(r.rate, 1) + "%"}<br><small>${num(r.n)}건</small></td><td>${r.lift == null ? "–" : r.lift + "배"}</td></tr>`).join("")}</tbody></table>` : "";
   const vt = v ? `<h3 class="sub">어떤 신호가 급등을 앞섰나 <small>${ymd(v.from).slice(5)}~${ymd(v.to).slice(5)}</small>${infoBtn("signal_check")}</h3>${infoBox("signal_check")}
     ${take((() => { const ok = v.rows.filter((r) => r.n >= 30 && r.lift != null).sort((p, q) => q.lift - p.lift);
       return ok.length && ok[0].lift >= 1.5 ? `‘${esc(ok[0].label)}’ 신호가 뜬 종목은 아무 종목보다 ${ok[0].lift}배 자주 급등했어요.`
         : "아직 어떤 신호도 급등을 확실히 미리 알려 주진 못했어요 (아무 종목이나 고른 것과 비슷)."; })())}
     <div class="tile wide"><div class="chart-cap">이 신호가 뜬 종목 100개 중, ${v.fwd}일 안에 하루 +${v.hit}% 넘게 오른 날이 있었던 종목 수</div>
-      ${rateDots(v.rows.map((r) => ({ label: r.label, v: r.rate, base: v.base, n: r.n, sub: `${num(r.n)}건` })), { baseLabel: "아무 종목" })}
-      ${asTable(vtable)}</div>
+      ${rateDots(v.rows.map((r) => ({ label: r.label, v: r.rate, base: v.base, n: r.n, sub: `${num(r.n)}건` })), { baseLabel: "아무 종목" })}</div>
     <p class="hint">맨 위 회색 막대(아무 종목이나 골랐을 때)보다 긴 빨간 막대면 그 신호가 실제로 급등을 미리 알려 줬다는 뜻. 기간이 약 ${v.days}일로 짧아 참고용이고, 매일 다시 계산해요.</p>` : "";
   const fo = rp.follow, frows = fo ? fo.rows.filter((r) => r.n) : [];
   const fbase = frows.find((r) => r.key === "base") || {};
   const fcases = frows.filter((r) => r.key !== "base");
-  const ftable = `<table class="score"><thead><tr><th>경우</th><th>다음 날도 오름</th><th>3일 안 또 급등</th><th>하루 쉬고 다시</th><th>시가→3일</th></tr></thead><tbody>
-    ${frows.map((r) => `<tr><th>${esc(r.label)}<br><small>${num(r.n)}건</small></th><td>${num(r.next_up, 0)}%</td><td>${num(r.again3, 0)}%</td><td>${num(r.rest_again, 0)}%</td><td>${signed(r.h3, 1, "%")}</td></tr>`).join("")}</tbody></table>`;
   const ft = frows.length > 1 ? `<h3 class="sub">급등한 다음엔 어떻게 됐나 <small>${ymd(fo.from).slice(5)}~${ymd(fo.to).slice(5)} 실제 기록</small>${infoBtn("follow")}</h3>${infoBox("follow")}
     ${take((() => { const big = fcases.find((r) => r.key === "big"), two = fcases.find((r) => r.key === "big2");
       if (!big || !fbase.again3) return "";
@@ -2121,30 +2039,25 @@ function renderReplay() {
       ${rateDots(fcases.map((r) => ({ label: r.label, v: r.rest_again, base: fbase.rest_again, n: r.n })), { baseLabel: "평소" })}
       <div class="chart-cap">${kindTag(false)}그런데 따라 샀다면? 우리가 실제로 살 수 있는 다음 날 아침에 사서 3일 뒤, 주가가 평균 몇 % 올랐나</div>
       ${colBars([{ label: "평소", sub: "아무 종목·아무 날", bars: [{ v: fbase.h3, base: true }] },
-        ...fcases.map((r) => ({ label: r.label, sub: `100번 중 ${num(r.h3_win, 0)}번 이익${r.n < 30 ? " · ⚠ 기록 적음" : ""}`, bars: [{ v: r.h3 }] }))], { vs: "주가가 오른(내린) %" })}
-      ${asTable(ftable)}</div>
+        ...fcases.map((r) => ({ label: r.label, sub: `100번 중 ${num(r.h3_win, 0)}번 이익${r.n < 30 ? " · ⚠ 기록 적음" : ""}`, bars: [{ v: r.h3 }] }))], { vs: "주가가 오른(내린) %" })}</div>
     ${(fo.splits || []).length > 1 ? (() => {
       const all = fo.splits[0];
       const rest = fo.splits.slice(1).map((r) => ({ label: r.label, v: r.h3 != null && all.h3 != null ? r.h3 - all.h3 : null, n: r.n,
         sub: `${num(r.n)}번 · 100번 중 ${num(r.h3_win, 0)}번 이익` })).sort((p, q) => (q.v ?? -99) - (p.v ?? -99));
-      const stable = `<table class="score"><thead><tr><th>그날 모양</th><th>3일 안 또 급등</th><th>다음 날 아침 사서 3일 뒤 (가격 %)</th><th>이익 낸 횟수 (100번 중)</th></tr></thead><tbody>
-        ${fo.splits.map((r) => `<tr><th>${esc(r.label)}<br><small>${num(r.n)}건</small></th><td>${num(r.again3, 0)}%</td><td>${signed(r.h3, 1, "%")}</td><td>${num(r.h3_win, 0)}%</td></tr>`).join("")}</tbody></table>`;
       return `<h3 class="sub">어떤 급등이 더 이어졌나 <small>${fo.rules.big >= 20 ? `하루 +${fo.rules.big}%↑` : `+${fo.rules.mid}%↑`} 급등 ${num(all.n)}번을 그날 모양으로 나눔</small>${infoBtn("follow_split")}</h3>${infoBox("follow_split")}
       ${take((() => { const ok = rest.filter((r) => r.n >= 30 && r.v != null); if (!ok.length) return "";
         const good = ok.filter((r) => r.v >= 1).slice(0, 2), bad = ok.filter((r) => r.v <= -1).slice(-1);
         return (good.length ? `${good.map((r) => `‘${esc(r.label)}’`).join(", ")} 급등이 더 잘 이어졌어요.` : "어떤 모양도 확실히 더 잘 이어지진 않았어요.") +
           (bad.length ? ` 반대로 ‘${esc(bad[0].label)}’는 못했어요.` : ""); })())}
       <div class="tile wide"><div class="chart-cap">${kindTag(true)}다음 날 아침에 사서 3일 뒤 주가 변화가, 모든 급등의 평균(${signed(all.h3, 1, "%")})보다 몇 % 더 좋았나</div>
-        ${divBars(rest, { axis: ["급등 전체보다 못함", "더 나음"], vs: "평균보다" })}${asTable(stable)}</div>
+        ${divBars(rest, { axis: ["급등 전체보다 못함", "더 나음"], vs: "평균보다" })}</div>
       <p class="hint">예: +2.4% = 모든 급등 평균보다 2.4% 더 올랐다는 뜻. ⚠ 표시는 30번이 안 돼 참고만.</p>`;
     })() : ""}` : "";
   el.innerHTML = `<p class="hint">${rp.rules.r5 ? `최근 5일 동안 크게 오른 종목(5일 +${rp.rules.r5}% 또는 하루 +${rp.rules.d1}%)을` : `최근 5일 중 하루에 +${rp.rules.d1}% 넘게 급등한 종목을`} 거꾸로 따라가 봅니다. 급등 전에 어떤 신호가 며칠 먼저 있었는지, 우리가 언제 잡았는지 보여 줘요.${infoBtn("replay")}</p>${infoBox("replay")}<p class="hint kdleg">${kindTag(false)} = 그 종목 주가가 실제로 오르내린 % · ${kindTag(true)} = 같은 기간 지수나 다른 종목보다 몇 % 더(덜) 올랐나 (숫자 아래에 무엇과 비교했는지 적혀 있어요)</p>
-    ${rp.movers.length ? `<ul class="fit movers">${rp.movers.slice(0, 4).map(moverCard).join("")}</ul>` : `<p class="hint">최근 5일 급등주가 없습니다.</p>`}
-    ${rp.movers.length > 4 ? `<details class="rules"><summary>급등주 ${rp.movers.length - 4}개 더 보기</summary><ul class="fit movers">${rp.movers.slice(4).map(moverCard).join("")}</ul></details>` : ""}
+    ${rp.movers.length ? `<ul class="fit movers">${rp.movers.map(moverCard).join("")}</ul>` : `<p class="hint">최근 5일 급등주가 없습니다.</p>`}
     <p class="hint">급등 뒤 흐름·가진 종목이 급등했을 때·신호 검증은 <a href="#research">연구</a>에서 볼 수 있어요.</p>`;
   const rb = $("#research-body");
   if (rb) rb.innerHTML = `<p class="hint kdleg">${kindTag(false)} = 그 종목 주가가 실제로 오르내린 % · ${kindTag(true)} = 같은 기간 지수나 다른 종목보다 몇 % 더(덜) 올랐나</p>${holdBlock(rp.follow && rp.follow.hold)}${ft}${vt}${preBlock(rp.precursor)}${waveBlock(rp.wave3)}`;
-  if (rb) foldSections(rb);
 }
 
 /* '3파처럼 보이면' 그 뒤 실제 흐름: 상승장·하락장 따로, 기간 앞·뒤 */
@@ -2164,8 +2077,6 @@ function waveBlock(w) {
   const tk = cur && (cur.verdict === "down" ? `지금은 ${mkNow}이에요. 지난 기록에선 ${MK_NAME[mk]} 3파처럼 보인 종목이 그 뒤 ${fw}일 동안 다른 종목보다 ${signed(cur.exc10, 1, "%")} — 크게 오른 걸 일부라도 확정해 둔 쪽이 나았던 셈이에요.`
     : cur.verdict === "up" ? `지금은 ${mkNow}이에요. 지난 기록에선 ${MK_NAME[mk]} 3파처럼 보인 종목이 그 뒤에도 다른 종목보다 ${signed(cur.exc10, 1, "%")} 더 올랐어요.`
     : `지금은 ${mkNow}이에요. ${MK_NAME[mk]} 3파처럼 보인 뒤 흐름은 다른 종목과 차이가 운인지 아직 구분이 안 돼요 (근거 부족).`);
-  const tbl = `<table class="score"><thead><tr><th></th><th>건수</th><th>5일 뒤 (다른 종목보다)</th><th>10일 뒤</th><th>10일 안 −${w.rules.dd}%↓ (100번 중)</th></tr></thead><tbody>
-    ${rows.map(([k, l]) => { const x = P[k]; return `<tr><th>${l}</th><td>${num(x.n)}</td><td>${signed(x.exc5, 1, "%")}<br><small>${chance(x.t5)}</small></td><td>${signed(x.exc10, 1, "%")}<br><small>${chance(x.t10)}</small></td><td>${num(x.dd, 0)}번<br><small>평소 ${num(x.dd_base, 0)}번</small></td></tr>`; }).join("")}</tbody></table>`;
   const H = w.hold || {}, hd = H[mk];
   const hk = hd ? (hd.verdict === "sell" ? `가진 종목이 ${mkNow}에서 3파처럼 보였을 때, 20일 더 들고 있었다면 평균 ${signed(hd.h20, 1, "%")} (보통 ${signed(hd.med20, 1, "%")}, 100번 중 ${num(hd.up20, 0)}번만 그날보다 올라 있었음) — 그날 파는 쪽이 나았어요.`
     : `가진 종목이 ${mkNow}에서 3파처럼 보였을 때, 20일 더 들고 있었다면 평균 ${signed(hd.h20, 1, "%")}지만 보통은 ${signed(hd.med20, 1, "%")} (100번 중 ${num(hd.up20, 0)}번만 그날보다 올라 있었음). 대부분은 빠지고 몇몇이 크게 올라 평균을 끌어올렸어요 — 절반만 파는 게 둘 사이 절충이에요.`) : "";
@@ -2180,8 +2091,7 @@ function waveBlock(w) {
       <div class="chart-cap">${kindTag(true)}참고: 이 모양이 나온 날 새로 샀다면, ${fw}일 뒤 주가가 같은 날 다른 종목들보다 몇 % 더 올랐나</div>
       ${forest(rows.map(([k, l]) => { const x = P[k]; return { label: l + (k === mk ? " ← 지금" : ""), sub: `${num(x.n)}번 · 100번 중 ${num(x.win10, 0)}번 이익`, x: x.exc10, se: x.t10 ? Math.abs(x.exc10 / x.t10) : null }; }), { axis: ["다른 종목보다 못함", "더 오름"], vs: "다른 종목보다" })}
       <div class="chart-cap">${fw}일 안에 그날 마감보다 −${w.rules.dd}% 넘게 빠진 적이 있었던 횟수 (4파 조정처럼)</div>
-      ${rateRows(rows.filter(([k]) => k === "up" || k === "down").map(([k, l]) => ({ label: l, v: P[k].dd, col: P[k].dd > P[k].dd_base * 1.1 ? "down" : "faint", sub: `같은 장 평소 ${num(P[k].dd_base, 0)}번` })), P.all.dd_base, "평소 (전체)")}
-      ${asTable(tbl)}</div>
+      ${rateRows(rows.filter(([k]) => k === "up" || k === "down").map(([k, l]) => ({ label: l, v: P[k].dd, col: P[k].dd > P[k].dd_base * 1.1 ? "down" : "faint", sub: `같은 장 평소 ${num(P[k].dd_base, 0)}번` })), P.all.dd_base, "평소 (전체)")}</div>
     <p class="hint">모양 정하는 법: 마감 가격이 평소 움직임의 3배(5~25%)만큼 꺾여야 꼭대기·바닥으로 셉니다. 오름(1) → 1의 20~90%만 되돌림(2, 1의 시작보다 위) → 1의 꼭대기를 넘고 1의 0.8배 넘게 오르는 중(3). 파동을 정확히 세는 게 아니라 ‘그렇게 보이는’ 정도라, 같은 차트도 사람마다 다르게 셀 수 있어요. 매수·매도 신호가 아니라 지난 기록이에요.</p>`;
 }
 
@@ -2214,19 +2124,15 @@ function preBlock(p) {
     : `급등이 더 잦았던 모양: ${ok.slice(0, 3).map((r) => `‘${preLabel(r.key)}’`).join(", ")}${ok.length > 3 ? ` 등 ${ok.length}개` : ""}. ` +
       (goodMoney.length ? `그중 ${goodMoney.map((r) => `‘${preLabel(r.key)}’`).join(", ")}은 그날 마감에 샀어도 다른 종목보다 나았어요.`
         : "하지만 그날 마감에 샀다면 5일 뒤 다른 종목보다 나았던 건 없어요 — 급등이 잦다는 건 크게 빠지는 날도 잦다는 뜻이었어요.");
-  const tbl = `<table class="score"><thead><tr><th>모양</th><th>앞 기간 (100번 중)</th><th>뒤 기간 (100번 중)</th><th>출렁임 비슷한 종목 대비</th><th>5일 뒤 다른 종목보다</th></tr></thead><tbody>
-    <tr><th>평소</th><td>${num(b.a.rate, 1)}번</td><td>${num(b.b.rate, 1)}번</td><td>–</td><td>–</td></tr>
-    ${all.filter((r) => r.a && r.b).map((r) => `<tr><th>${esc(preLabel(r.key))}<br><small>${(PRE_V[r.verdict] || [""])[0]}</small></th><td>${r.a.rate == null ? "–" : num(r.a.rate, 1) + "번"}<br><small>${num(r.a.n)}건 · ${r.a.lift ?? "–"}배</small></td><td>${r.b.rate == null ? "–" : num(r.b.rate, 1) + "번"}<br><small>${num(r.b.n)}건 · ${r.b.lift ?? "–"}배</small></td><td>${r.a.adj ?? "–"}배 / ${r.b.adj ?? "–"}배</td><td>${signed(r.exc5, 1, "%")}</td></tr>`).join("")}</tbody></table>`;
   return `<h3 class="sub">급등 전조 찾기 <small>${ymd(p.from).slice(2)}~${ymd(p.to).slice(2)}, 하루 +${p.rules.hit}%↑가 ${p.rules.fwd}일 안에</small>${infoBtn("precursor")}</h3>${infoBox("precursor")}
     ${take(tk)}
     <div class="tile wide"><div class="chart-cap">이 모양이 보인 종목 100번 중, ${p.rules.fwd}일 안에 하루 +${p.rules.hit}% 넘게 오른 날이 있었던 횟수 (뒤 기간 ${ymd(b.b.from).slice(5)}~${ymd(b.b.to).slice(5)} = 확인용)</div>
       ${rateRows(singles.map(rowOf).sort((x, y) => y.v - x.v), b.b.rate)}
       ${p.vol_ready ? "" : `<p class="hint">⏳ 거래대금 모양(가격 그대로·거래만 늘어남, 오늘 거래 폭발, 거래 적은 종목)은 긴 거래 기록을 쌓는 중이라 다음 수집부터 나와요.</p>`}
-      ${(p.pairs || []).length ? `<details class="rules"><summary>두 모양이 같이 보였을 때 (${num(p.n_pairs)}개 조합 시험 — 여럿을 시험할수록 운으로 통과하는 게 섞여서 더 엄하게 봄)</summary>
-        ${rateRows(p.pairs.filter((r) => r.b && r.b.rate != null).map(rowOf), b.b.rate)}</details>` : ""}
+      ${(p.pairs || []).length ? `<div class="chart-cap">두 모양이 같이 보였을 때 (${num(p.n_pairs)}개 조합 시험 — 여럿을 시험할수록 운으로 통과하는 게 섞여서 더 엄하게 봄)</div>
+        ${rateRows(p.pairs.filter((r) => r.b && r.b.rate != null).map(rowOf), b.b.rate)}` : ""}
       ${money.length ? `<div class="chart-cap">${kindTag(true)}그런데 그날 마감 가격에 샀다면? 5일 뒤 주가가 같은 날 다른 종목들보다 몇 % 더 올랐나 (비용 뺌)</div>
-        ${forest(money.map((r) => ({ label: preLabel(r.key), sub: `100번 중 ${num(r.ret5_win, 0)}번 이익`, x: r.exc5, se: r.exc5_t ? Math.abs(r.exc5 / r.exc5_t) : null })), { axis: ["다른 종목보다 못함", "더 나음"], vs: "다른 종목보다" })}` : ""}
-      ${asTable(tbl)}</div>
+        ${forest(money.map((r) => ({ label: preLabel(r.key), sub: `100번 중 ${num(r.ret5_win, 0)}번 이익`, x: r.exc5, se: r.exc5_t ? Math.abs(r.exc5 / r.exc5_t) : null })), { axis: ["다른 종목보다 못함", "더 나음"], vs: "다른 종목보다" })}` : ""}</div>
     <p class="hint">기간을 반으로 나눠 앞에서 찾은 모양이 뒤 기간에도 맞았을 때만 ‘확인됨’이에요. 원래 크게 출렁이는 종목은 급등도 잦아서, 출렁임이 비슷한 종목끼리 견줘도 1.3배 넘게 잦아야 해요. 확인돼도 필터에 자동으로 넣지 않아요 — 넣을지는 직접 정하세요.</p>`;
 }
 
@@ -2252,12 +2158,9 @@ function holdBlock(h) {
   if (!h || !h.groups || !Object.keys(h.groups).length) return "";
   if (!h.groups[holdG]) holdG = "all" in h.groups ? "all" : Object.keys(h.groups)[0];
   const g = h.groups[holdG], a = g.after;
-  const sgn = (v) => `<b class="${cls(v)}">${signed(v, 1, "%")}</b>`;
   // 보통(가운데 값)이 가장 좋았던 팔기 방법
   const ex = Object.entries(g.exits);
   const best = ex.slice().sort((p, q) => q[1].med - p[1].med)[0][0];
-  const table = `<table class="score"><thead><tr><th>팔기 방법</th><th>평균 (가격 %)</th><th>보통 (가격 %)</th><th>더 비싸게 판 횟수 (100번 중)</th></tr></thead><tbody>
-      ${ex.map(([k, v]) => `<tr><th>${HOLD_EXIT[k] || k}</th><td>${sgn(v.avg)}</td><td>${sgn(v.med)}</td><td>${num(v.up, 0)}%</td></tr>`).join("")}</tbody></table>`;
   const meds = [1, 3, 5, 10].map((d) => [d, a["a" + d].med]);
   const peak = meds.slice().sort((p, q) => q[1] - p[1])[0];
   const hTake = (peak[1] <= 0
@@ -2273,8 +2176,7 @@ function holdBlock(h) {
       ${flowPath([1, 3, 5, 10].map((d) => ({ d, v: a["a" + d].med, up: a["a" + d].up })))}
       <p class="hint">위 숫자(−0.9% 등) = 주가가 오르고 내린 정도. '보통' = 결과를 줄 세웠을 때 한가운데 (몇 종목 폭등·폭락에 안 흔들림). 아래 '42/100번↑' = 100번 중 42번은 그날 주가가 급등한 날보다 높았다는 뜻.</p></div>
     <div class="tile wide"><div class="chart-cap">${kindTag(false)}이렇게 팔았다면, 급등한 날 마감 때 바로 판 것보다 가격을 몇 % 더(덜) 받았나 (보통의 경우)</div>
-      ${divBars(ex.map(([k, v]) => ({ label: HOLD_EXIT[k] || k, v: v.med, mark: k === best ? "✓" : "", sub: `100번 중 ${num(v.up, 0)}번 이득` })), { unit: "%", axis: ["바로 판 게 나음", "들고 간 게 나음"], vs: "주가" })}
-      ${asTable(table)}</div>
+      ${divBars(ex.map(([k, v]) => ({ label: HOLD_EXIT[k] || k, v: v.med, mark: k === best ? "✓" : "", sub: `100번 중 ${num(v.up, 0)}번 이득` })), { unit: "%", axis: ["바로 판 게 나음", "들고 간 게 나음"], vs: "주가" })}</div>
     <p class="hint">✓ = 이 기간 보통 가장 나았던 방법. 장 분위기에 따라 달라지고, 매도 추천이 아니라 지난 기록이에요.</p>`;
 }
 
@@ -2300,32 +2202,10 @@ const MYTH_VERDICT = { true: ["맞았음", "fresh"], false: ["반대로 나옴",
   shaky_true: ["맞는 듯하나 불안정", "stay"], shaky_false: ["반대인 듯하나 불안정", "stay"],
   weak_true: ["약하게 맞음", "fresh"], weak_false: ["약하게 반대", "known"] };
 const MK_NAME = { up: "상승장 때", down: "하락장 때" };
-// 우연인가: 날짜로 묶은 t (|t|≥2면 우연으로 보기 어려움)
-const chance = (t) => t == null ? "" : Math.abs(t) >= 3 ? "우연일 가능성 매우 낮음" : Math.abs(t) >= 2 ? "우연일 가능성 낮음" : "우연과 구분 안 됨";
 MYTH_WHY.insider = "회사 사정을 가장 잘 아는 임원·대주주가 자기 돈으로 주식을 더 산다면, 앞으로 좋아질 걸 안다는 신호라는 생각. 다만 스톡옵션·상속처럼 시장에서 산 게 아닌 것도 섞여 있어요.";
 MYTH_WHY.buyback = "회사가 자기 주식을 사면 시장에 도는 주식이 줄고, '우리 주식이 싸다'는 회사의 판단이기도 하다는 생각. 다만 '사겠다'는 발표일 뿐 실제로 다 사지 않는 경우도 있어요.";
 MYTH_WHY.major = "이미 5% 넘게 가진 큰손이 장에서 더 사들인다면 뭔가 알고 있거나 경영권을 노린다는 생각.";
 MYTH_WHY.rumor = "좋은 소식(실적·리포트)이 나오기 전에 소문을 듣고 미리 산 사람들이, 정작 소식이 나오면 '이제 다 알려졌다'며 판다는 생각. 그래서 소식 전에 이미 많이 오른 종목은 뉴스 뒤에 힘이 빠진다는 말.";
-const SEG_NAME = { kospi: "코스피", kosdaq: "코스닥", large: "대형 (1조↑)", mid: "중형 (3천억~1조)", small: "소형 (3천억↓)" };
-
-// 같은 날 전 종목 평균 대비 (위아래 5% 뺀 평균)과 이긴 비율 — 판정의 기준
-const xs = (p) => p && p.n ? `같은 날 산 다른 종목들보다 3일 뒤 주가가 <b class="${cls(p.x3)}">${signed(p.x3, 1, "%")}</b> 더 오름 · 100번 중 ${num(p.beat3, 0)}번 이김${p.t3 != null ? ` · <small>${chance(p.t3)}</small>` : ""}` : "없음";
-
-// 상승장 때 / 하락장 때 따로 (시장 = 전 종목 평균 흐름이 20일 평균 위·아래)
-function mkLines(x) {
-  if (!x.by_mk) return "";
-  return Object.entries(MK_NAME).map(([k, lab]) => {
-    const q = x.by_mk[k];
-    if (!q) return "";
-    const [vl, vc] = MYTH_VERDICT[q.verdict] || MYTH_VERDICT.none;
-    let body;
-    if (x.kind === "gap") body = q.n ? `갭 ${num(q.n)}번 · 다른 날보다 ${signed(q.diff, 0, "%p")} 더 메워짐` : "없음";
-    else if (x.kind === "pair") body = q.rumor && q.rumor.n ? `소문 ${signed(q.rumor.x3, 1, "%p")} (${num(q.rumor.n)}번) vs 소문 없음 ${signed(q.quiet.x3, 1, "%p")} (${num(q.quiet.n)}번)` : "없음";
-    else body = q.n ? `${num(q.n)}번 · ${xs(q)}` : "없음";
-    return `<li class="mk"><b>${lab}</b> <span class="tag ${vc}">${vl}</span> ${body}</li>`;
-  }).join("");
-}
-
 function robustLine(p) {
   if (!p || !p.n) return "";
   const warn = [];
@@ -2335,15 +2215,6 @@ function robustLine(p) {
   if (p.day_max > 25) warn.push(`<b class="down">하루에 몰림</b>`);
   return `<li class="rob">${num(p.n)}번 · ${num(p.stocks)}종목 · ${num(p.days)}일에 걸침 · 위 5종목 몫 ${p.top5 == null ? "–" : num(p.top5, 0) + "%"} · 가장 많은 하루 ${num(p.day_max, 0)}%
     · 앞 절반 ${signed(h[0], 1, "%p")} / 뒤 절반 ${signed(h[1], 1, "%p")}${warn.length ? ` → ${warn.join(" · ")}` : " → 고르게 퍼짐"}</li>`;
-}
-
-function segTable(seg) {
-  if (!seg) return "";
-  const rows = Object.entries(SEG_NAME).filter(([k]) => seg[k]).map(([k, lab]) => {
-    const v = seg[k];
-    return `<tr><th>${lab}<br><small>${num(v.n)}번${v.n < 30 ? " · 적음" : ""}</small></th><td><b class="${v.n < 30 ? "" : cls(v.x3)}">${signed(v.x3, 1, "%")}</b></td><td>${num(v.beat3, 0)}번</td></tr>`;
-  }).join("");
-  return `<details class="hold"><summary>나눠 보기 — 어디서 맞고 어디서 안 맞았나</summary><table class="score"><thead><tr><th>묶음</th><th>다른 종목보다 3일 뒤 (가격 %)</th><th>이긴 횟수 (100번 중)</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 // 속설대로인 방향을 오른쪽(+)으로 맞춘 점과 표준오차 (파는 쪽 속설·소문/뉴스는 부호를 뒤집음, 갭은 '더 메워진 비율')
@@ -2368,31 +2239,14 @@ function mythRows(x) {
   }).filter(Boolean);
 }
 
-function mythCard(x, base) {
+function mythCard(x) {
   const [vl, vc] = MYTH_VERDICT[x.verdict] || MYTH_VERDICT.none;
-  const sg = (v) => `<b class="${cls(v)}">${signed(v, 1, "%")}</b>`;
-  let rec = "";
-  if (x.kind === "gap") {
-    const side = (v, lab) => v && v.n ? `<li>${lab} ${num(v.n)}번 — 그날 안에 메워짐 <b>${num(v.same_day, 0)}%</b>${v.after != null ? ` · 마감 때도 벌어져 있던 ${num(v.after_n)}번은 다음 4일 안에 ${num(v.after, 0)}% 메워짐 (갭 없이 같은 만큼 벌어진 날은 ${num(v.base, 0)}%)` : ""}</li>` : "";
-    rec = `<ul class="plain">${side(x.up, "위로 갭")}${side(x.down, "아래로 갭")}${x.z != null ? `<li><small>갭 쪽이 ${signed(x.diff, 0, "%p")} · ${chance(x.z)}</small></li>` : ""}${mkLines(x)}</ul>`;
-  } else if (x.kind === "pair") {
-    rec = `<table class="score"><thead><tr><th>뉴스 종류</th><th>소문 있었음<br><small>뉴스 전 10일 +10%↑</small></th><th>소문 없었음</th></tr></thead><tbody>
-      ${x.rows.map((r) => `<tr><th>${esc(r.label)}</th>${[r.rumor, r.quiet].map((p) => `<td>${p && p.n ? `<b class="${p.n < 30 ? "" : cls(p.x3)}">${signed(p.x3, 1, "%p")}</b><br><small>${num(p.n)}번 · 이긴 ${num(p.beat3, 0)}%</small>` : "–"}</td>`).join("")}</tr>`).join("")}
-      </tbody></table><p class="hint">숫자 = 뉴스 다음 날 아침 첫 가격에 샀을 때 같은 날 다른 종목보다 3일 뒤 몇 %p. '소문 있었음' 쪽이 낮으면 속설이 맞는 것.${x.pre_run != null ? ` 소문 쪽은 뉴스 전 10일 평균 ${signed(x.pre_run, 1, "%")} 올라 있었음.` : ""}</p>
-      <ul class="plain">${robustLine(x.rows.at(-1).rumor)}${mkLines(x)}</ul>`;
-  } else if (x.n) {
-    rec = `<ul class="plain"><li>${xs(x)}</li>${mkLines(x)}
-      <li><small>다른 종목과 비교 안 한 그냥 수익률: 3일 뒤 평균 ${sg(x.h3)} (100번 중 ${num(x.h3_win, 0)}번 이익) · 5일 ${sg(x.h5)} — 평소 ${sg(base.h3)} (${num(base.h3_win, 0)}번)</small></li>
-      ${x.next_up != null ? `<li><small>다음 날 바로 오른 횟수 100번 중 ${num(x.next_up, 0)}번 (평소 ${num(x.base_next_up, 0)}번)</small></li>` : ""}
-      ${robustLine(x)}
-      ${(x.subs || []).filter((s) => s.n).map((s) => `<li>${esc(s.label)} ${num(s.n)}번${s.n < 30 ? " (적어서 참고만)" : ""}: ${xs(s)}</li>`).join("")}</ul>${segTable(x.seg)}`;
-  } else rec = `<p class="hint">이 기간엔 이런 날이 없었어요.</p>`;
   const isGap = x.kind === "gap";
-  rec = `<div class="chart-cap">${kindTag(true)}${isGap ? "갭이 아닌 날(같은 만큼 벌어진 날)보다, 4일 안에 원래 가격으로 돌아온 횟수가 100번 중 몇 번 더 많았나" : "같은 날 산 다른 종목들보다 3일 뒤 주가가 몇 % 더 올랐나 — 말대로 됐으면 오른쪽"}</div>
+  const rec = `<div class="chart-cap">${kindTag(true)}${isGap ? "갭이 아닌 날(같은 만큼 벌어진 날)보다, 4일 안에 원래 가격으로 돌아온 횟수가 100번 중 몇 번 더 많았나" : "같은 날 산 다른 종목들보다 3일 뒤 주가가 몇 % 더 올랐나 — 말대로 됐으면 오른쪽"}</div>
     ${colBars(mythRows(x).map((r) => ({ label: r.label, sub: r.sub, bars: [{ v: r.x, sig: r.se ? Math.abs(r.x) >= 2 * r.se - 1e-9 : false }] })),
       { unit: isGap ? "번" : "%", vs: isGap ? "100번 중 몇 번 더 메워졌나" : "다른 종목보다 더 오른(덜 오른) % — 위로 클수록 말대로",
         color: (b) => !b.sig ? "faint" : b.v > 0 ? "up" : "down" })}
-    <p class="hint">색 막대 = 운으로 보기 어려운 차이, 회색 = 아직 근거 부족.</p>${asTable(rec, "자세한 숫자 보기")}`;
+    <p class="hint">색 막대 = 운으로 보기 어려운 차이, 회색 = 아직 근거 부족.</p><ul class="plain">${robustLine(x.kind === "pair" ? x.rows.at(-1).rumor : isGap ? null : x)}</ul>`;
   const sell = x.kind === "sell" || x.kind === "pair";
   const say = { true: sell ? "이 기간엔 정말 그런 경우 따라 사면 다른 종목보다 못했어요." : x.kind === "gap" ? "같은 거리만큼 벌어진 다른 날보다 실제로 더 잘 돌아왔어요." : "이 기간엔 같은 날 다른 종목보다 정말 나았어요.",
     false: sell ? "이 기간엔 오히려 따라 산 게 다른 종목보다 나았어요." : x.kind === "gap" ? "갭이 아닌 날보다 오히려 덜 돌아왔어요 — 갭 방향으로 더 가는 편." : "이 기간엔 오히려 같은 날 다른 종목보다 못했어요.",
@@ -2427,7 +2281,7 @@ function renderMyths() {
         return `<p class="hint">“갭은 메워진다” <span class="tag ${vc}">${vl}</span> — 단위가 달라 아래 카드에 따로 그렸어요.</p>`; })()}
     </div>
     <p class="hint">상승장·하락장은 ${m.mk_basis === "kospi" ? "코스피가 20일 평균 위·아래인 날" : "전 종목 평균 흐름이 20일 평균 위·아래인 날"}로 나눴어요${m.mk_days ? ` (이 기간 상승장 ${m.mk_days.up}일 · 하락장 ${m.mk_days.down}일)` : ""}. '늦었다', '뉴스에 팔아라'처럼 사지 말라는 말도, 말대로 됐으면 오른쪽에 오게 맞췄어요.</p>
-    <details class="rules sec-fold"><summary>속설 ${m.items.length}개 하나씩 보기</summary><ul class="fit myths">${m.items.map((x) => mythCard(x, m.base)).join("")}</ul></details>
+    <h3 class="sub">속설 ${m.items.length}개 하나씩</h3><ul class="fit myths">${m.items.map((x) => mythCard(x)).join("")}</ul>
     <p class="hint">장 분위기가 바뀌면 판정도 바뀔 수 있어 매일 다시 계산해요. 지금 기간은 하락장이 섞여 있습니다. 매수·매도 추천이 아닙니다.</p>`;
 }
 
@@ -2512,9 +2366,9 @@ function mlogBlock(lg) {
   const TONE = { up: ["상승", "up"], down: ["하락", "down"], neutral: ["방향 없음", ""] };
   const list = rows.slice(0, 10).map(([d, x]) => { const [w, c] = TONE[x.tone] || ["–", ""]; const r = x.res.kospi;
     return `<tr><th>${ymd(d).slice(5)}</th><td class="${c}">${w}</td><td class="${cls(r.open)}">${signed(r.open, 2, "%")}</td><td class="${cls(r.close)}">${signed(r.close, 2, "%")}</td><td>${x.res.hit ? "✓" : "✗"}</td></tr>`; }).join("");
-  return `<details class="mg mlog"><summary><b>예측이 맞았나</b> <small>최근 ${n}번 중 아침 출발 방향 <b>${hit}번</b> 맞음 · 마감까지 같은 방향 ${hitC}번${n < 30 ? ` · ⚠ 아직 ${n}번뿐 — 운일 수 있음` : ""}</small></summary>
+  return `<div class="mg mlog"><p class="mlog-h"><b>예측이 맞았나</b> <small>최근 ${n}번 중 아침 출발 방향 <b>${hit}번</b> 맞음 · 마감까지 같은 방향 ${hitC}번${n < 30 ? ` · ⚠ 아직 ${n}번뿐 — 운일 수 있음` : ""}</small></p>
     <table class="fgt"><thead><tr><th></th><th>예측</th><th>코스피 출발</th><th>마감</th><th></th></tr></thead><tbody>${list}</tbody></table>
-    <p class="hint">출발 = 그날 아침 첫 가격이 전날 마감보다 몇 %. '방향 없음' 예측은 출발이 ±0.5% 안이면 맞음으로 셌어요. 장 열리기 전(9시 전)에 만든 예측만 기록해요.</p></details>`;
+    <p class="hint">출발 = 그날 아침 첫 가격이 전날 마감보다 몇 %. '방향 없음' 예측은 출발이 ±0.5% 안이면 맞음으로 셌어요. 장 열리기 전(9시 전)에 만든 예측만 기록해요.</p></div>`;
 }
 
 function renderMorning() {
@@ -2580,8 +2434,7 @@ function featureTableOf(fs, who, note) {
     n: Math.min(f.yes.n, f.no.n), sub: `있음 ${signed(f.yes.avg, 1, "%p")} (${num(f.yes.n)}건) · 없음 ${signed(f.no.avg, 1, "%p")}` })).sort((p, q) => q.v - p.v);
   return `<h3 class="sub">조건별 성적 <small>${who}, ${fs[0].horizon}일 뒤 시장 지수 대비</small></h3>
     <div class="tile wide"><div class="chart-cap">${kindTag(true)}이 조건이 맞은 후보가, 안 맞은 후보보다 몇 % 더 벌었나 (오른쪽일수록 쓸모 있는 조건)</div>
-    ${divBars(diffs, { axis: ["조건 있으면 못함", "있으면 나음"], vs: "없을 때보다" })}
-    ${asTable(`<table class="score"><thead><tr><th></th><th>조건 있음</th><th>없음</th></tr></thead><tbody>${rows}</tbody></table>`)}</div>
+    ${divBars(diffs, { axis: ["조건 있으면 못함", "있으면 나음"], vs: "없을 때보다" })}</div>
     <p class="hint">${note ? note + " " : ""}기록이 쌓이면 어떤 조건이 실제로 도움이 됐는지 보입니다. 건수가 적을 때는 참고만 하세요.</p>`;
 }
 
@@ -2589,12 +2442,14 @@ function featureTableOf(fs, who, note) {
 
 /* ---------------- 테마별 ETF ---------------- */
 
-// ETF 구성 종목과 비중 (상위 10개)
+// 많이 담은 순서로 5개만 한 줄로
+const topHoldings = (top) => top.slice(0, 5).map(([c, n, w]) => `<button type="button" class="lnk" data-stock="${c}">${esc(n)}</button> ${num(w, 1)}%`).join(" · ");
+
+// ETF 구성 종목과 비중
 function holdingsDetails(etfs) {
   const withTop = (etfs || []).filter((e) => e.top && e.top.length);
   if (!withTop.length) return "";
-  return `<details class="hold"><summary>구성 종목·비중 보기</summary>${withTop.map((e) => `<div class="hl"><b>${esc(e.name)}</b>
-    <ol>${e.top.map(([c, n, w]) => `<li><button type="button" class="lnk" data-stock="${c}">${esc(n)}</button><span>${num(w, 1)}%</span></li>`).join("")}</ol></div>`).join("")}</details>`;
+  return `<div class="hold"><small>많이 담은 종목</small>${withTop.map((e) => `<p><b>${esc(e.name)}</b> ${topHoldings(e.top)}</p>`).join("")}</div>`;
 }
 
 /* ---------------- 운용사 방향 (액티브 ETF) ---------------- */
@@ -2622,6 +2477,10 @@ function mgrRow(r, side) {
     ${r.mixed ? `<small class="hint">⚖ 다른 운용사는 반대로 움직임</small>` : ""}<div class="macts">${acts}${r.etfs.length > 4 ? `<span>외 ${r.etfs.length - 4}개 ETF</span>` : ""}</div></li>`;
 }
 
+// 덜 중요한 목록은 한 종목을 한 줄로: 이름 · 운용사 · 그 뒤 주가
+const mgrLines = (rows) => `<div class="tile wide"><ul class="mgr-lines">${rows.map((r) => `<li><button type="button" class="lnk" data-stock="${r.code}">${esc(r.name)}</button>
+    <small>${r.managers.map(esc).join(" · ")}</small>${r.since == null ? "" : `<b class="${cls(r.since)}">${signed(r.since, 1, "%")}</b>`}</li>`).join("")}</ul><p class="hint">오른쪽 숫자는 그 뒤 주가가 움직인 %입니다.</p></div>`;
+
 function renderManagers() {
   const mg = state.data.managers, el = $("#mgr-body");
   if (!el) return;
@@ -2632,11 +2491,11 @@ function renderManagers() {
   const perEtf = mg.etfs.map((e) => {
     const m = e["moves_" + mgrWin];
     const list = m == null ? `<small class="na">그때는 자료 없음 (새로 생긴 ETF)</small>`
-      : m.length ? m.slice(0, 8).map((x) => `<li><button type="button" class="lnk" data-stock="${x.code}">${esc(x.name)}</button> <b class="${x.act === "new" || x.act === "add" ? "up" : "down"}">${ACT[x.act]}${x.chg != null && x.act !== "out" ? ` ${signed(x.chg, 0, "%")}` : ""}</b></li>`).join("")
+      : m.length ? m.slice(0, 8).map((x) => `<button type="button" class="lnk" data-stock="${x.code}">${esc(x.name)}</button> <b class="${x.act === "new" || x.act === "add" ? "up" : "down"}">${ACT[x.act]}${x.chg != null && x.act !== "out" ? ` ${signed(x.chg, 0, "%")}` : ""}</b>`).join(" · ")
       : `<small class="na">바꾼 것 없음</small>`;
     const perf = e.r60 != null && e.b60 != null ? ` · 60일 <b class="${cls(e.r60 - e.b60)}">시장보다 ${signed(e.r60 - e.b60, 1, "%p")}</b>` : "";
-    return `<div class="hl"><b>${esc(e.name)}</b> <small>${esc(e.manager)} · ${e.n}종목${perf}</small><ul class="mlist">${list}</ul>
-      <details class="hold"><summary>지금 구성 상위 10·비중</summary><ol>${e.top.map(([c, n, w]) => `<li><button type="button" class="lnk" data-stock="${c}">${esc(n)}</button><span>${num(w, 1)}%</span></li>`).join("")}</ol></details></div>`;
+    return `<div class="hl"><b>${esc(e.name)}</b> <small>${esc(e.manager)} · ${e.n}종목${perf}</small><p class="mlist">${list}</p>
+      <p class="hold"><small>많이 담은 종목</small> ${topHoldings(e.top)}</p></div>`;
   }).join("");
   const sk = Object.entries(mg.skill || {}).sort((a, b) => b[1].x60 - a[1].x60);
   const skillBox = sk.length ? `<h3 class="sub">요즘 잘하는 운용사 <small>최근 60일, KODEX 200보다</small>${infoBtn("mgr_skill")}</h3>${infoBox("mgr_skill")}
@@ -2649,11 +2508,10 @@ function renderManagers() {
     ${tabRecord("mgr")}${skillBox}${tiltBox}
     <div class="seg" role="tablist">${["5", "20"].map((w) => `<button type="button" data-mgrwin="${w}" aria-selected="${w === mgrWin}">${w}일 동안</button>`).join("")}</div>
     <h3 class="sub">여러 운용사가 같이 산 종목 <small>${many.length}개</small></h3>
-    ${many.length ? `<ul class="fit mgr">${many.slice(0, 5).map((r) => mgrRow(r, "buy")).join("")}</ul>` : `<p class="hint">두 곳 이상이 같이 산 종목은 없습니다.</p>`}
-    ${many.length > 5 ? `<details class="rules"><summary>여러 곳이 같이 산 종목 ${Math.min(many.length, 30) - 5}개 더 보기</summary><ul class="fit mgr">${many.slice(5, 30).map((r) => mgrRow(r, "buy")).join("")}</ul></details>` : ""}
-    ${one.length ? `<details class="rules"><summary>한 곳만 산 종목 ${one.length}개</summary><ul class="fit mgr">${one.slice(0, 20).map((r) => mgrRow(r, "buy")).join("")}</ul></details>` : ""}
-    ${mv.sells.length ? `<details class="rules"><summary>운용사들이 판 종목 ${mv.sells.length}개</summary><ul class="fit mgr">${mv.sells.slice(0, 20).map((r) => mgrRow(r, "sell")).join("")}</ul></details>` : ""}
-    <details class="rules"><summary>운용사·ETF별로 보기</summary>${perEtf}</details>
+    ${many.length ? `<ul class="fit mgr">${many.slice(0, 5).map((r) => mgrRow(r, "buy")).join("")}</ul>${many.length > 5 ? mgrLines(many.slice(5)) : ""}` : `<p class="hint">두 곳 이상이 같이 산 종목은 없습니다.</p>`}
+    ${one.length ? `<h3 class="sub">한 곳만 산 종목 <small>${one.length}개</small></h3>${mgrLines(one.slice(0, 20))}` : ""}
+    ${mv.sells.length ? `<h3 class="sub">운용사들이 판 종목 <small>${mv.sells.length}개${mv.sells.length > 20 ? " 중 20개" : ""}</small></h3>${mgrLines(mv.sells.slice(0, 20))}` : ""}
+    <h3 class="sub">운용사·ETF별 <small>${mg.etfs.length}개</small></h3><div class="tile wide">${perEtf}</div>
     <p class="hint">운용사도 틀립니다. 실제 성적은 위 표에서 확인하세요.</p>`;
 }
 
@@ -2666,6 +2524,9 @@ document.addEventListener("click", (e) => {
 });
 
 const THEME_TONE = { early: "fit-good", strong: "fit-good", watch: "fit-ok", hot: "fit-bad", fading: "fit-bad", weak: "" };
+
+const themeLine = (t) => `<li><b>${esc(t.name)}</b> <small>${esc(t.label)} · 큰손 5일</small> <b class="${cls(t.flow_eok)}">${signed(t.flow_eok, 0, "억")}</b>
+  <small>${t.etfs.map((e) => `<a data-stock-detail="${e.code}" href="https://m.stock.naver.com/domestic/stock/${e.code}" target="_blank" rel="noopener">${esc(e.name)}</a>${e.trend ? ` <span class="${cls(e.trend.r20)}">${signed(e.trend.r20, 1, "%")}</span>` : ""}`).join(" · ")}</small></li>`;
 
 function themeCard(t) {
   const etfs = t.etfs.map((e) => {
@@ -2681,8 +2542,7 @@ function themeCard(t) {
       <span>리포트 <b>${t.reports}</b>${t.fresh ? ` <small class="good">오랜만 ${t.fresh}</small>` : ""}</span></div>
     ${t.warn ? `<p class="hint warn">⚠ ${esc(t.warn)}</p>` : ""}
     <ul class="etfs">${etfs}</ul>
-    <small class="tm">돈 많이 들어온 구성 종목: ${top}</small>
-    ${holdingsDetails(t.etfs)}</li>`;
+    <small class="tm">돈 많이 들어온 구성 종목: ${top}</small>${holdingsDetails(t.etfs)}</li>`;
 }
 
 // 테마 × 날짜 히트맵: 칸 색 = 그날 그 테마에 들어온(빨강)·빠진(파랑) 큰손 돈, 또는 대표 ETF 등락
@@ -2741,9 +2601,8 @@ function renderThemes() {
   const rest = th.themes.filter((t) => !main.includes(t));
   const b = (th.bench || {})["069500"];
   el.innerHTML = `${heatmap(th.heat)}<p class="hint">읽는 법${infoBtn("themes")}${b ? ` · 기준: KODEX 200 20일 ${signed(b.r20, 1, "%")}` : ""}</p>${infoBox("themes")}
-    ${main.length ? `<ul class="fit themes">${main.slice(0, 4).map(themeCard).join("")}</ul>` : `<p class="hint">지금 돈이 들어오는 테마가 없습니다.</p>`}
-    ${main.length > 4 ? `<details class="rules"><summary>돈이 들어오는 테마 ${main.length - 4}개 더 보기</summary><ul class="fit themes">${main.slice(4).map(themeCard).join("")}</ul></details>` : ""}
-    ${rest.length ? `<details class="rules"><summary>나머지 테마 ${rest.length}개 (과열·약함·큰손 매도)</summary><ul class="fit themes">${rest.map(themeCard).join("")}</ul></details>` : ""}
+    ${main.length ? `<ul class="fit themes">${main.map((t) => themeCard(t)).join("")}</ul>` : `<p class="hint">지금 돈이 들어오는 테마가 없습니다.</p>`}
+    ${rest.length ? `<h3 class="sub">나머지 테마 <small>${rest.length}개 · 과열·약함·큰손 매도</small></h3><div class="tile wide"><ul class="theme-lines">${rest.map(themeLine).join("")}</ul></div>` : ""}
     <p class="hint">ETF는 여러 종목을 한 번에 사는 상품이라 한 종목 악재에 덜 흔들립니다. 레버리지·인버스는 뺐습니다. 매수 추천이 아닙니다.</p>`;
 }
 
@@ -2763,14 +2622,13 @@ function renderSectors() {
       <small>${r.n}종목 · 5일 등락(가운데 값) <span class="${cls(r.rise_5d)}">${signed(r.rise_5d, 1, "%")}</span>${names.length ? " · " + names.map(esc).join(", ") : ""}</small></div>`;
   };
   $("#sector-list").innerHTML = `<div class="tile wide">${s.inflow.map((r) => row(r, scale(s.inflow))).join("")}</div>` +
-    (s.outflow.length ? `<details class="rules"><summary>빠져나간 업종 보기</summary><div class="tile wide">${s.outflow.map((r) => row(r, scale(s.outflow))).join("")}</div></details>` : "");
+    (s.outflow.length ? `<h3 class="sub">빠져나간 업종</h3><div class="tile wide">${s.outflow.map((r) => row(r, scale(s.outflow))).join("")}</div>` : "");
 }
 
 function renderExcluded() {
   const ex = state.data.filter.excluded || [];
   if (!ex.length) { $("#excluded").innerHTML = ""; return; }
-  $("#excluded").innerHTML = `<details class="rules"><summary>위험 공시로 뺀 종목 ${ex.length}개</summary><ul class="exlist">` +
-    ex.map((x) => `<li><b>${esc(x.name)}</b> <small>${x.reasons.map(esc).join(" / ")}</small></li>`).join("") + `</ul></details>`;
+  $("#excluded").innerHTML = `<p class="hint">위험 공시·투자주의로 뺀 종목이 ${ex.length}개 있습니다. 위 검색에서 종목을 찾으면 뺀 이유가 나옵니다.</p>`;
 }
 
 function qualityRow(x) {
@@ -2781,7 +2639,7 @@ function qualityRow(x) {
 }
 
 function detailBtn(x) {
-  return `<button class="more" type="button" data-code="${x.code}">차트·상세 보기</button>`;
+  return `<button class="more" type="button" data-code="${x.code}">조건·수급·차트 보기</button>`;
 }
 
 function lineChart(ch) {
@@ -2894,7 +2752,7 @@ function companyBlock(x) {
   const metrics = [
     m("시가총액", eokText(p.cap_eok ?? x.cap_eok)),
     m("PER", (p.per == null ? (p.eps != null && p.eps < 0 ? "적자" : "–") : `${num(p.per, 1)}배`) +
-      (p.cns_per != null ? ` <small style="display:inline;font-size:11px">추정 ${p.cns_per < 0 ? "적자" : num(p.cns_per, 1)}</small>` : "")),
+      (p.cns_per != null ? ` <small style="display:inline;font-size:12px">추정 ${p.cns_per < 0 ? "적자" : num(p.cns_per, 1)}</small>` : "")),
     m("PBR", p.pbr == null ? "–" : `${num(p.pbr, 2)}배`),
     m("배당수익률", p.div_yield == null ? "–" : `${num(p.div_yield, 2)}%`),
     m("52주 범위", p.low52 && p.high52 ? `<span style="font-size:12px">${num(p.low52)}~${num(p.high52)}</span>` : "–"),
@@ -2908,10 +2766,9 @@ function companyBlock(x) {
   const trends = a ? a.rows.map((r) => [r.title, finTrend(r.title, a.years, r.values)]).filter(([, t]) => t) : [];
   const flow = trends.length ? `<div class="finflow">${vd ? `<p class="verdict v-${vd[0]}">${esc(vd[1])}</p>` : ""}` +
     `<ul>${trends.map(([t, l]) => `<li><b>${esc(t)}</b> ${esc(l)}</li>`).join("")}</ul></div>` : "";
-  const help = `<details class="rules"><summary>지표 설명 보기</summary><ul class="finhelp">${Object.entries(FIN_INFO).map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join("")}</ul></details>`;
   return `<div class="company"><h3>기업 정보 <small>네이버 증권 · ${esc((p.as_of || "").slice(5))} 수집 (시총·PER 등은 수집 시점 값)</small></h3>` +
     (p.summary ? `<p class="summary">${esc(p.summary)}</p>` : "") +
-    `<div class="nums">${metrics}</div>${expLine(p.exp || x.exp)}${table}${flow}${help}</div>`;
+    `<div class="nums">${metrics}</div>${expLine(p.exp || x.exp)}${table}${flow}<p class="hint">PER·ROE 같은 말의 뜻은 기록 탭의 용어·기준에 있습니다.</p></div>`;
 }
 
 /* ---------------- 전체 종목 찾기 ---------------- */
@@ -3082,10 +2939,9 @@ async function openStock(code) {
   const sourceDate = stock ? db.date : date;
   const priceFinal = current.record?.data_asof?.price_final === true;
   const starPrice = stock?.c ?? candidate?.close;
-  const priceChange = stock && db.date === date ? stock.ch : candidate?.change;
   const details = stock ? stockIndexDetails(stock, db, code, cx, chs, fin, candidate) : candidate ? companyBlock(candidate) : "";
   disposeDiscoveryChart();
-  $("#detail-body").innerHTML = stockReportShell(`${details}${candidate ? candidateStockDetails(candidate) : ""}`);
+  $("#detail-body").innerHTML = stockReportShell(`${candidate ? candidateReasons(candidate) : ""}${details}${candidate ? candidateStockDetails(candidate) : ""}`);
   const reportRoot = $("#detail-body .sr");
   setupReportTabs(reportRoot);
   const head = {
@@ -3157,8 +3013,8 @@ function stockIndexDetails(s, db, code, cx, chs, fin, candidate) {
     ${cx ? surgeNote(chs.days.slice(-cx.c.length), cx.c) : ""}
     ${cx && cx.vp ? vpBlock(cx.vp) : ""}
     ${cx ? mythNow(cx.c, cx.vp, fin) : ""}
-    <details class="rules sec-fold"><summary>후보 조건을 얼마나 맞췄나 <small>스윙·단타·저평가</small></summary>
-    <ul class="fit why">${block("swing", sw, s.sw, L.swing)}${block("scalp", sc, s.sc, L.scalp)}${block("value", va, s.va, L.value, s.vr)}</ul></details>
+    <h3 class="sub">후보 조건을 얼마나 맞췄나 <small>스윙·단타·저평가</small></h3>
+    <ul class="fit why">${block("swing", sw, s.sw, L.swing)}${block("scalp", sc, s.sc, L.scalp)}${block("value", va, s.va, L.value, s.vr)}</ul>
     ${finHtml}
     <p class="hint">조건에 다 맞아도 매수 추천은 아닙니다. 네이버에서 더 보려면 이름을 누르세요.</p>`;
 }
@@ -3190,7 +3046,6 @@ function candidateStockDetails(x) {
       <div><small>사모 5일</small><b class="${cls(q.private_5d)}">${signed(q.private_5d, 0, "억")}</b></div>
       <div><small>외국인 5일</small><b class="${cls(fl ? fl.foreign_5d : x.flow5_eok)}">${fl ? signed(fl.foreign_5d, 0, "억") : "–"}</b></div>
     </div>
-    <ul class="news">${newsList(x.news)}</ul>
     <p class="links"><a href="https://m.stock.naver.com/domestic/stock/${x.code}" target="_blank" rel="noopener">네이버 증권</a>
       <a href="https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=${encodeURIComponent(x.name)}" target="_blank" rel="noopener">DART 공시</a></p>`;
 }
@@ -3206,6 +3061,9 @@ document.addEventListener("click", (e) => {
   if (b) openStock(b.dataset.code);
   if (e.target.closest("#detail .close") || e.target.id === "detail") $("#detail").close();
 });
+
+$("#macro-guide").innerHTML = macroGuide();
+$("#finhelp").innerHTML = Object.entries(FIN_INFO).map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join("");
 
 function renderRules() {
   const r = state.data.filter.rules;
@@ -3298,8 +3156,7 @@ try {
   new MutationObserver(fitAll).observe(document.querySelector("main"), { childList: true, subtree: true });
   new MutationObserver(fitAll).observe(document.getElementById("detail"), { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
   window.addEventListener("resize", fitAll);
-  document.addEventListener("toggle", fitAll, true);   // details 펼칠 때
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);   // 웹 글꼴이 늦게 오면 글자 폭이 바뀜
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);   // 웹 글꼴이 늦게 오면 글자 폭이 바뀜
   window.addEventListener("load", fitAll);
 } catch (e) { /* 오래된 브라우저 */ }
 
@@ -3316,15 +3173,15 @@ function viewTabFromHash(hash) {
   return panel && document.getElementById(panel.getAttribute("aria-labelledby"));
 }
 
-// 기록 탭 안의 성적표·급등 복기·연구 (예전 주소 #replay·#research·#discovery도 그대로 열린다)
+// 탭 안의 작은 단추 (돈 흐름: 업종·테마·운용사, 기록: 성적표·급등 복기·연구·용어). 예전 주소도 그대로 열린다
 function showRecord(hash) {
   const box = document.getElementById(hash.slice(1))?.closest(".rec");
   if (!box) return;
-  document.querySelectorAll(".rec").forEach((el) => { el.hidden = el !== box; });
-  document.querySelectorAll(".rec-tabs a").forEach((a) => {
+  const panel = box.closest('[role="tabpanel"]');
+  panel.querySelectorAll(".rec").forEach((el) => { el.hidden = el !== box; });
+  panel.querySelectorAll(".rec-tabs a").forEach((a) => {
     if (a.hash === `#${box.dataset.rec}`) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
-  if (hash === "#discovery") $("#discovery-fold").open = true;
 }
 
 function showViewTab(tab) {
@@ -3339,6 +3196,7 @@ function showViewTab(tab) {
   if (tabBounds.left < listBounds.left) viewTabList.scrollLeft += tabBounds.left - listBounds.left;
   if (tabBounds.right > listBounds.right) viewTabList.scrollLeft += tabBounds.right - listBounds.right;
   fitAll();
+  showDiscovery();
 }
 
 function showViewFromLocation() {
@@ -3383,7 +3241,7 @@ showViewTab(viewTabFromHash(location.hash) || viewTabs[0]);
 if (/[?&]debug=1/.test(location.search)) {
   // 2초마다 다시 잼 (칸을 펼치거나 팝업을 연 뒤에도 잡히게). 화면 확대 상태도 함께 보여 줌
   const box = document.createElement("pre");
-  box.style.cssText = "position:fixed;left:0;right:0;bottom:0;max-height:35vh;overflow:auto;margin:0;padding:8px;font-size:11px;background:#000;color:#0f0;z-index:2147483647;white-space:pre-wrap;pointer-events:none";
+  box.style.cssText = "position:fixed;left:0;right:0;bottom:0;max-height:35vh;overflow:auto;margin:0;padding:8px;font-size:12px;background:#000;color:#0f0;z-index:2147483647;white-space:pre-wrap;pointer-events:none";
   document.body.appendChild(box);
   const check = () => {
     const W = document.documentElement.clientWidth, vv = window.visualViewport;
