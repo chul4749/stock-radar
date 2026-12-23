@@ -1,25 +1,20 @@
 /* 종목 보고서 화면 */
-.sr, dialog#detail:has(.sr) {
-  --sr-bg: #f3f4f6; --sr-card: #fff; --sr-ink: #17191e; --sr-sub: #6b7280; --sr-line: #e8eaee; --sr-chip: #eef0f3; --sr-dot: #9aa1ab;
-  --sr-up: #e0061f; --sr-down: #0a66e0; --sr-upbg: #fdecee; --sr-downbg: #e9f1fc; --sr-key: #f4f5fd; --sr-mark: #fff0a8;
-  --sr-c1: #5856d6; --sr-c2: #ff2d55; --sr-c3: #f07c00; --sr-c4: #0aa0b5; --sr-c5: #af52de; --sr-c6: #30a650; --sr-yellow: #eab308; --sr-gray: #8e939c;
-  --sr-m20: #ff5a4f; --sr-m60: #ff9f1a; --sr-m120: #b25be0; --sr-ok: #18803a; --sr-okbg: #e4f6e9; --sr-warn: #b34700; --sr-warnbg: #fff3e6;
+/* 색은 style.css의 :root 한 벌을 그대로 쓴다 */
+:root {
+  --sr-bg: var(--bg); --sr-card: var(--card); --sr-ink: var(--text); --sr-sub: var(--sub); --sr-line: var(--line); --sr-chip: var(--neutral-bg); --sr-dot: #9aa1ab;
+  --sr-up: var(--up); --sr-down: var(--down); --sr-upbg: #fdecee; --sr-downbg: #e9f1fc; --sr-key: var(--key); --sr-mark: #fff0a8;
+  --sr-c1: var(--c1); --sr-c2: var(--c2); --sr-c3: var(--c3); --sr-c4: var(--c4); --sr-c5: var(--c5); --sr-c6: var(--c6); --sr-yellow: #eab308; --sr-gray: #8e939c;
+  --sr-m20: #ff5a4f; --sr-m60: #ff9f1a; --sr-m120: #b25be0; --sr-ok: var(--calm); --sr-okbg: var(--calm-bg); --sr-warn: var(--fear); --sr-warnbg: var(--fear-bg);
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sr, dialog#detail:has(.sr)) {
-  --sr-bg: #111317; --sr-card: #1c1f25; --sr-ink: #f1f3f6; --sr-sub: #a3aab6; --sr-line: #2e323a; --sr-chip: #2a2e36; --sr-dot: #7a818c;
-  --sr-up: #ff6472; --sr-down: #69a5ff; --sr-upbg: #3a2024; --sr-downbg: #1b2a42; --sr-key: #23253a; --sr-mark: #5c4d0c;
-  --sr-c1: #7472ee; --sr-c2: #ff4d70; --sr-ok: #74d693; --sr-okbg: #1b3524; --sr-warn: #ffad66; --sr-warnbg: #3a2613; } }
-:root[data-theme="dark"] :is(.sr, dialog#detail:has(.sr)) {
-  --sr-bg: #111317; --sr-card: #1c1f25; --sr-ink: #f1f3f6; --sr-sub: #a3aab6; --sr-line: #2e323a; --sr-chip: #2a2e36; --sr-dot: #7a818c;
-  --sr-up: #ff6472; --sr-down: #69a5ff; --sr-upbg: #3a2024; --sr-downbg: #1b2a42; --sr-key: #23253a; --sr-mark: #5c4d0c;
-  --sr-c1: #7472ee; --sr-c2: #ff4d70; --sr-ok: #74d693; --sr-okbg: #1b3524; --sr-warn: #ffad66; --sr-warnbg: #3a2613; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sr-dot: #7a818c; --sr-upbg: #3a2024; --sr-downbg: #1b2a42; --sr-mark: #5c4d0c; } }
+:root[data-theme="dark"] { --sr-dot: #7a818c; --sr-upbg: #3a2024; --sr-downbg: #1b2a42; --sr-mark: #5c4d0c; }
 
 dialog#detail:has(.sr) { width: min(880px, calc(100vw - 20px)); background: var(--sr-bg); border-radius: 22px; }
 .sr { color: var(--sr-ink); font-size: 15px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sr h2, .sr h3, .sr h4, .sr p, .sr ul, .sr ol { margin: 0; }
 .sr small { color: var(--sr-sub); font-size: 13px; }
 .sr .up { color: var(--sr-up); } .sr .down { color: var(--sr-down); }
-.sr-card { min-width: 0; padding: 22px; background: var(--sr-card); border: 1px solid var(--sr-line); border-radius: 20px; box-shadow: 0 2px 8px rgba(20, 24, 40, .06); }
+.sr-card { min-width: 0; padding: 22px; background: var(--sr-card); border: 1px solid var(--sr-line); border-radius: 20px; box-shadow: var(--shadow); }
 .sr button { font: inherit; cursor: pointer; }
 .sr button:focus-visible { outline: 2px solid var(--sr-c1); outline-offset: 2px; }
 .sr-ref { margin-left: 3px; padding: 2px 6px; border: 0; border-radius: 6px; background: var(--sr-chip); color: var(--sr-sub); font-size: 12px !important; font-weight: 600 !important; line-height: 1.4; vertical-align: 1px; }
@@ -117,7 +112,7 @@ dialog#detail:has(.sr) { width: min(880px, calc(100vw - 20px)); background: var(
 }
 
 /* 후보 탭: 이 필터가 실제로 낸 성적 */
-.tabrec { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.tabrec { margin: 0 0 12px; padding: 17px 15px; border: 1px solid var(--line); border-radius: 17px; }
 .tabrec table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .tabrec th, .tabrec td { padding: 5px 4px; text-align: right; font-size: 14px; } .tabrec th:first-child { text-align: left; }
 .tabrec thead th { color: var(--sub); font-weight: 500; font-size: 13px; }

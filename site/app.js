@@ -1041,13 +1041,13 @@ function renderTurn() {
 function renderMarketNow() {
   const t = state.data.temperature || {}, rg = t.regime, th = t.thermo, sg = t.signals, tn = t.transition, box = $("#market-now");
   if (!rg && !th) { box.innerHTML = `<div class="empty">이 날짜는 시장 판정이 생기기 전 기록입니다.</div>`; return; }
-  const cell = (name, value, sub) => `<div><small>${name}</small><b>${value}</b><small>${sub}</small></div>`;
+  const cell = (icon, color, name, value, sub) => `<div><span class="ico" style="background:var(--${color})">${srSvg(icon)}</span><small>${name}</small><b>${value}</b><small>${sub}</small></div>`;
   const past = th?.history?.week;
   const gap = tn ? `코스피가 20일 평균보다 ${num(Math.abs(tn.gap20), 1)}% ${tn.gap20 > 0 ? "아래" : "위"}, 60일 평균보다 ${num(Math.abs(tn.gap60), 1)}% ${tn.gap60 > 0 ? "아래" : "위"}` : "";
   box.innerHTML = `<div class="sum ${rg ? REGIME_TONE[rg.key] : "neutral"}"><div class="nums">
-      ${rg ? cell("장세", esc(rg.label), `코스피 20일 ${signed(rg.trend.chg20, 1, "%")}`) : ""}
-      ${th ? cell("온도", `${th.score}점`, `${esc(th.label)}${past ? ` · 1주 전 ${past.score}` : ""}`) : ""}
-      ${sg ? cell("급락 뒤 회복", sg.applies ? `${sg.level}/3단계` : "해당 없음", sg.applies ? ["투매가 안 멈춤", "투매 진정", "수급 전환", "추세 확인"][sg.level] : "이미 상승 추세") : ""}</div>
+      ${rg ? cell("trend", "c1", "장세", esc(rg.label), `코스피 20일 ${signed(rg.trend.chg20, 1, "%")}`) : ""}
+      ${th ? cell("peak", "c3", "온도", `${th.score}점`, `${esc(th.label)}${past ? ` · 1주 전 ${past.score}` : ""}`) : ""}
+      ${sg ? cell("bars", "c6", "급락 뒤 회복", sg.applies ? `${sg.level}/3단계` : "해당 없음", sg.applies ? ["투매가 안 멈춤", "투매 진정", "수급 전환", "추세 확인"][sg.level] : "이미 상승 추세") : ""}</div>
     ${gap ? `<p>${gap}</p>` : ""}${rg?.trend_checks ? checkList(rg.trend_checks) : ""}
     ${rg ? `<p><small>셋 다 ✓면 상승장, 셋 다 ✗면 하락장, 섞이면 횡보·전환입니다.${rg.panic_met?.length ? ` 급락 신호 ${rg.panic_met.length}개가 켜져 있습니다.` : ""}</small></p>${regimeStrip(rg.key)}` : ""}</div>
     <p class="hint">지금 상태를 정리한 것입니다. 이 판정대로 샀을 때 더 나았는지는 기록이 적어 아직 확인하지 못했습니다.</p>`;
