@@ -2958,6 +2958,31 @@ def _next_weekday(d):
     return d
 
 
+AFTER_MARKET_END = (20, 10)   # KRX 애프터마켓(2026-09-14~, 16:00~20:00)이 끝난 뒤
+
+
+def close_is_final(day, base, now, limit=0.005):
+    """기준일 시세가 확정된 정규장 종가인지. 애프터마켓 중에 받으면 '종가' 칸에 거래 중인 가격이 들어와
+    그날 고가·저가를 벗어난 종목이 많아진다(2026-12-22 저녁 약 10%, 확정 뒤 0%). day: 시가·고가·저가·종가 DataFrame."""
+    if now.replace(tzinfo=None) < datetime.strptime(base, "%Y%m%d").replace(hour=AFTER_MARKET_END[0], minute=AFTER_MARKET_END[1]):
+        return False
+    d = day[(day[["시가", "고가", "저가", "종가"]] > 0).all(axis=1)]
+    if d.empty:
+        return False
+    return bool(((d["종가"] > d["고가"]) | (d["종가"] < d["저가"])).mean() <= limit)
+
+
+def rerun_plan(rec, base, now):
+    """예비 실행이 할 일: 'new' 그날 기록이 없음 · 'skip' 할 일 없음 · 'redo' 확정 전 종가로 만든 기록이라 다시 계산.
+    다음 영업일 장이 열린 뒤에는 다시 계산하지 않는다 (실제 기록이 '나중에 계산한 기록'으로 바뀌지 않게)."""
+    if rec is None:
+        return "new"
+    if ((rec.get("record") or {}).get("data_asof") or {}).get("price_final"):
+        return "skip"
+    after = now.replace(tzinfo=None) >= datetime.strptime(base, "%Y%m%d").replace(hour=AFTER_MARKET_END[0], minute=AFTER_MARKET_END[1])
+    return "redo" if after and record_origin(base, now) == "live" else "skip"
+
+
 def record_origin(base, made):
     """기준일 장 마감(15:30) 뒤 ~ 다음 영업일 장 시작(09:00) 전에 만든 기록만 '실제 기록'(live).
     그 뒤에 만든 건 나중에 다시 계산한 기록(recalc). 공휴일은 모르므로 다음 평일로 본다(창이 짧아지는 쪽 = 보수적).

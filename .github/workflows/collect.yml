@@ -4,7 +4,8 @@ on:
   schedule:
     # 정각 근처는 GitHub 예약이 몰려 몇 시간씩 늦어질 수 있어 비켜 잡는다
     - cron: "23 9 * * 1-5"    # 평일 18:23 KST (장 마감·수급 확정 뒤)
-    - cron: "47 11 * * 1-5"   # 평일 20:47 KST 예비: 그날 데이터가 이미 있으면 건너뜀
+    - cron: "47 11 * * 1-5"   # 평일 20:47 KST: 애프터마켓(20:00까지) 뒤 확정 종가로 다시 계산 (이미 확정이면 건너뜀)
+    - cron: "13 17 * * 1-5"   # 다음 날 02:13 KST 예비: 위 실행이 빠졌거나 그때 확정 전이었을 때
   workflow_dispatch:
     inputs:
       base_date:
@@ -75,7 +76,7 @@ jobs:
           python -m collector.main ${{ inputs.base_date }}
           save "$(date -u +%F)"
         env:
-          # 예약 실행·외부 예약(if_missing=1)은 그날 데이터가 이미 있으면 건너뜀 (먼저 도착한 쪽만 수집)
+          # 예약 실행·외부 예약(if_missing=1)은 그날 데이터가 확정 종가로 이미 있으면 건너뜀 (확정 전이면 애프터마켓 뒤에 다시 계산)
           IF_MISSING: ${{ (github.event_name == 'schedule' || inputs.if_missing == '1') && '1' || '' }}
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}

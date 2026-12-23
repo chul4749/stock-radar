@@ -71,9 +71,20 @@ def main(argv):
     days = credit_days[-82:]
     base = days[-1]
     log(f"  기준일 {base} (요청 {wanted}), 영업일 {len(days)}개 {days[0]}~{base}")
-    if os.environ.get("IF_MISSING") and os.path.exists(os.path.join(DATA, f"{base}.json")):
-        log("  예비 실행: 이미 수집한 기준일이라 건너뜀")
-        return 0
+    redo = False
+    if os.environ.get("IF_MISSING"):
+        path = os.path.join(DATA, f"{base}.json")
+        saved = None
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+        plan = logic.rerun_plan(saved, base, datetime.now(KST))
+        if plan == "skip":
+            log("  예비 실행: 이미 수집한 기준일이라 건너뜀")
+            return 0
+        redo = plan == "redo"
+        if redo:
+            log("  예비 실행: 확정 전 종가로 만든 기록이라 다시 계산")
 
     t = step("전종목 목록")
     listing = sources.listing(base)
@@ -86,6 +97,11 @@ def main(argv):
     t = step("일별 시세 (약 80영업일)")
     daily = sources.daily_ohlcv(days)
     used_days = sorted(daily)
+    price_final = base in daily and logic.close_is_final(daily[base], base, datetime.now(KST))
+    log(f"  기준일 종가 {'확정' if price_final else '확정 전 (애프터마켓 가격이 섞임)'}")
+    if redo and not price_final:
+        log("  아직 확정 전이라 그대로 둠")
+        return 0
     closes = pd.DataFrame({d: daily[d]["종가"] for d in used_days}).T.astype(float)
     values = pd.DataFrame({d: daily[d]["거래대금"] for d in used_days}).T.astype(float)
     closes = closes.replace(0, float("nan"))
@@ -534,7 +550,7 @@ def main(argv):
     origin = "recalc" if backfill else logic.record_origin(base, made)
     changes = build_changes(base, used_days, groups_now, pools, idx, closes, breaks)
     record = {"origin": origin, "strategy_ver": logic.strategy_ver(), "strategy": logic.STRATEGY,
-              "data_asof": {"price": f"{base} 15:30 마감", "flows": last5[-1], "news_until": until.isoformat(timespec="minutes"), "dart_time": "날짜만 제공되는 공시는 시각 추정",
+              "data_asof": {"price": f"{base} 15:30 마감" if price_final else f"{base} 확정 전", "price_final": price_final, "flows": last5[-1], "news_until": until.isoformat(timespec="minutes"), "dart_time": "날짜만 제공되는 공시는 시각 추정",
                             "dart": None if dart_failed else base, "profile": made.strftime("%Y%m%d") if live_now else None,
                             "reports": (reports or {}).get("updated"), "search": made.strftime("%Y%m%d") if search_top else None}}
 
@@ -967,7 +983,7 @@ def update_dart_signals(base, days, errors, keep_days=150, max_detail=400):
     store = load_dart_signals()
     if not sources.opendart_key():
         return store
-    checked = set(store.get("checked") or [])
+    checked = set(store.get("checked") or []) - {base}   # 기준일은 저녁 뒤에도 공시가 나오므로 다시 계산할 때 또 확인 (접수번호로 중복 제거)
     if "stakes" not in store:   # 5% 큰손 지분율을 처음 모을 때는 3개월을 다시 훑는다 (이미 받은 '사는' 공시는 접수번호로 걸러짐)
         checked = set()
     oldest = (datetime.strptime(base, "%Y%m%d") - timedelta(days=88)).strftime("%Y%m%d")
@@ -1381,6 +1397,15 @@ def write_live(base, out):
     os.makedirs(LIVE, exist_ok=True)
     path = os.path.join(LIVE, f"{base}.json")
     # 최초 실제 기록만 보존. 재실행/나중 계산으로 당시 후보를 바꾸지 않는다.
+    # 예외 한 번: 확정 전 종가로 만든 저녁 기록 → 다음 장이 열리기 전 확정 종가 기록 (저녁 것은 live/prelim/ 에 남김)
+    final = lambda r: ((r.get("record") or {}).get("data_asof") or {}).get("price_final")
+    if final(rec) and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            before = json.load(f)
+        if final(before) is False:
+            os.makedirs(os.path.join(LIVE, "prelim"), exist_ok=True)
+            os.replace(path, os.path.join(LIVE, "prelim", f"{base}.json"))
+            log(f"  {base} 확정 종가 기록으로 바꿈 (저녁 기록은 live/prelim/)")
     payload = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), default=_json_default)
     try:
         with open(path, "x", encoding="utf-8") as f:

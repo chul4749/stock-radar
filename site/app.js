@@ -3064,6 +3064,7 @@ async function openStock(code) {
   const market = stock ? (stock.m === "P" ? "KOSPI" : "KOSDAQ") : candidate?.market;
   const cutoffClose = stock && db.date === date ? stock.c : candidate?.close;
   const sourceDate = stock ? db.date : date;
+  const priceFinal = current.record?.data_asof?.price_final === true;
   const starPrice = stock?.c ?? candidate?.close;
   const priceChange = stock && db.date === date ? stock.ch : candidate?.change;
   const details = stock ? stockIndexDetails(stock, db, code, cx, chs, fin, candidate) : candidate ? companyBlock(candidate) : "";
@@ -3075,7 +3076,7 @@ async function openStock(code) {
     name: `<a href="https://m.stock.naver.com/domestic/stock/${esc(code)}" target="_blank" rel="noopener">${esc(name)}</a>`,
     star: ` ${starBtn({ code, name, close: starPrice, date: sourceDate })}`,
     sub: [code, market, stock?.s || candidate?.sector].filter(Boolean).map(esc).join(" · "),
-    today: cutoffClose == null ? "" : `${ymd(date).replaceAll(".", "-")} 저녁 수집 ${num(cutoffClose)}원${stock && db.date === date ? ` · 시총 ${eokText(stock.cap)} · 거래대금 ${eokText(stock.v)} · 확정 종가와 조금 다를 수 있음` : ""}`,
+    today: cutoffClose == null ? "" : `${ymd(date).replaceAll(".", "-")} ${priceFinal ? "KRX" : "저녁 수집"} ${num(cutoffClose)}원${stock && db.date === date ? ` · 시총 ${eokText(stock.cap)} · 거래대금 ${eokText(stock.v)}${priceFinal ? "" : " · 확정 종가와 조금 다를 수 있음"}` : ""}`,
   };
   // 신호·공시 차트가 들어갈 자리를 먼저 만들어 둔다 (보고서 숫자는 일봉을 받은 뒤 채움)
   const signalBox = document.createElement("div");

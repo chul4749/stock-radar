@@ -117,10 +117,13 @@
 ## 운영
 
 - 사무실 PC에서는 증권 사이트가 대부분 막혀 있어 **수집은 GitHub Actions에서만** 한다.
-- `.github/workflows/collect.yml`: 평일 18:23 KST에 실행(20:47 예비 실행) → 테스트 → 수집 → `data: YYYY-MM-DD` 커밋 → (설정 시) Pages 배포.
+- `.github/workflows/collect.yml`: 평일 18:23 KST에 실행(20:47·다음 날 02:13 예비 실행) → 테스트 → 수집 → `data: YYYY-MM-DD` 커밋 → (설정 시) Pages 배포.
   시작할 때 최신 main을 받고, 저장할 때도 최신 main 위에 새로 만든 파일만 덮어쓴다(다른 실행이 올린 날짜 파일을 지우지 않음).
 - `.github/workflows/morning.yml`: 평일 07:41 KST 아침 요약만 갱신·배포. 화면은 가장 최근 수집일을 볼 때, 그 뒤 아침에 만든 요약만 보여 준다.
-- 예약 실행은 모두 `IF_MISSING`(그날 데이터 있으면 건너뜀). 외부 예약(cron-job.org)은 `if_missing=1`로 부른다 — `docs/external-schedule.md`.
+- KRX 애프터마켓(2026-09-14~, 16~20시) 때문에 저녁 6시 수집의 '종가'는 거래 중 가격이다(2026-12-22: 종목 80%가 확정 종가와 다름).
+  `logic.close_is_final`로 확정 여부를 `record.data_asof.price_final`에 남기고, 확정 전 기록은 예비 실행이 20:10 뒤~다음 영업일 09:00 전에 다시 계산한다(`logic.rerun_plan`).
+  실제 기록 `live/`도 이때 한 번만 확정 기록으로 바뀌고, 저녁 기록은 `live/prelim/`에 남는다.
+- 예약 실행은 모두 `IF_MISSING`(그날 데이터가 확정 종가로 있으면 건너뜀). 외부 예약(cron-job.org)은 `if_missing=1`로 부른다 — `docs/external-schedule.md`.
 - `.github/workflows/patch.yml`: 이미 수집한 날짜 파일에 시장 지표(200일선·내 지표)만 덧붙임(`collector/patch_market.py`) — 후보·기업 정보·기록 출처는 그대로.
 - `.github/workflows/pages.yml`: `site/` 코드(데이터 제외)가 main에 올라오면 수집 없이 바로 배포.
   수동 실행 때 `dates`에 과거 기준일을 넣으면 다시 계산한다(성적표 채우기용).
