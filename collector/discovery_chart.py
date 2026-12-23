@@ -226,8 +226,11 @@ def bootstrap(root):
     if catalog.exists():
         base = max(base, json.loads(catalog.read_text()).get("date", ""))
     days = sources.business_days(base, LOOKBACK)
+    # 화면 종목표에 있는 종목을 그대로 받는다 (시장 이름으로 거르면 코스닥 글로벌·코넥스가 빠짐)
+    table = root / "stocks.json"
+    shown = set(json.loads(table.read_text(encoding="utf-8"))["stocks"]) if table.exists() else None
     listing = {c: row for c, row in sources.listing(base).items()
-               if row["market"].startswith(("KOSPI", "KOSDAQ")) and is_common_stock(c, row["name"], row["section"])}
+               if (c in shown if shown is not None else is_common_stock(c, row["name"], row["section"]))}
     reports = []
     if sources.opendart_key():
         since = (datetime.strptime(base, "%Y%m%d") - timedelta(days=8)).strftime("%Y%m%d")

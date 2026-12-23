@@ -58,3 +58,22 @@ def test_bundle_refetches_all_days_when_many_codes_are_missing(tmp_path, monkeyp
     for i in range(16):
         stocks.update(json.loads((tmp_path / "charts" / "candles" / f"{i}.json").read_text())["stocks"])
     assert set(stocks) == set(codes) and all(all(v) for v in stocks.values())
+
+
+def test_bootstrap_covers_every_stock_on_the_site(tmp_path, monkeypatch):
+    markets = {"005930": "KOSPI", "035720": "KOSDAQ", "196170": "KOSDAQ GLOBAL", "101490": "KONEX", "999990": "KOSPI"}
+    row = lambda c: {"name": c, "market": markets[c], "section": ""}
+    days = ["20261209", "20261210"]
+    (tmp_path / "index.json").write_text(json.dumps({"latest": days[-1]}))
+    (tmp_path / "dart_signals.json").write_text(json.dumps({"events": []}))
+    shown = set(markets) - {"999990"}
+    (tmp_path / "stocks.json").write_text(json.dumps({"stocks": {c: {} for c in shown}}))
+    monkeypatch.setattr(charts.sources, "opendart_key", lambda: "")
+    monkeypatch.setattr(charts.sources, "business_days", lambda base, n: days)
+    monkeypatch.setattr(charts.sources, "listing", lambda base: {c: row(c) for c in markets})
+    monkeypatch.setattr(charts.sources, "daily_ohlcv", lambda want: {d: pd.DataFrame([[10, 15, 9, 13, 100]] * 5, index=list(markets), columns=charts.PRICE_FIELDS) for d in want})
+    charts.bootstrap(tmp_path)
+    got = set()
+    for i in range(16):
+        got |= set(json.loads((tmp_path / "charts" / "candles" / f"{i}.json").read_text())["stocks"])
+    assert got == shown
