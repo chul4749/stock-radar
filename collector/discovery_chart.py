@@ -172,6 +172,10 @@ def write_bundle(root, base, daily, listing, reports, signals=(), *, history_day
     cached_days = set(cached_block(0).get("days", [])) if all(
         (folder / f"{index}.json").is_file() for index in range(16)
     ) else set()
+    # 저장된 묶음에 빠진 종목이 많으면(2% 초과) 옛 봉을 믿지 않고 전체 기간을 다시 받는다
+    cached_codes = {code for index in range(16) for code in cached_block(index).get("stocks", {})} if cached_days else set()
+    if history_days and cached_days and len(set(listing) - cached_codes) > max(5, 0.02 * len(listing)):
+        cached_days = set()
     missing = [day for day in history_days if day not in daily and day not in cached_days]
     if missing:
         daily = {**sources.daily_ohlcv(missing), **daily}
@@ -223,7 +227,7 @@ def bootstrap(root):
         base = max(base, json.loads(catalog.read_text()).get("date", ""))
     days = sources.business_days(base, LOOKBACK)
     listing = {c: row for c, row in sources.listing(base).items()
-               if row["market"] in ("KOSPI", "KOSDAQ") and is_common_stock(c, row["name"], row["section"])}
+               if row["market"].startswith(("KOSPI", "KOSDAQ")) and is_common_stock(c, row["name"], row["section"])}
     reports = []
     if sources.opendart_key():
         since = (datetime.strptime(base, "%Y%m%d") - timedelta(days=8)).strftime("%Y%m%d")

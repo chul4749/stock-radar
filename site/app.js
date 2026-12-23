@@ -3075,7 +3075,7 @@ async function openStock(code) {
     name: `<a href="https://m.stock.naver.com/domestic/stock/${esc(code)}" target="_blank" rel="noopener">${esc(name)}</a>`,
     star: ` ${starBtn({ code, name, close: starPrice, date: sourceDate })}`,
     sub: [code, market, stock?.s || candidate?.sector].filter(Boolean).map(esc).join(" · "),
-    today: cutoffClose == null ? "" : `${ymd(date).replaceAll(".", "-")} KRX ${num(cutoffClose)}원${stock && db.date === date ? ` · 시총 ${eokText(stock.cap)} · 거래대금 ${eokText(stock.v)}` : ""}`,
+    today: cutoffClose == null ? "" : `${ymd(date).replaceAll(".", "-")} 저녁 수집 ${num(cutoffClose)}원${stock && db.date === date ? ` · 시총 ${eokText(stock.cap)} · 거래대금 ${eokText(stock.v)} · 확정 종가와 조금 다를 수 있음` : ""}`,
   };
   // 신호·공시 차트가 들어갈 자리를 먼저 만들어 둔다 (보고서 숫자는 일봉을 받은 뒤 채움)
   const signalBox = document.createElement("div");
@@ -3092,10 +3092,10 @@ async function openStock(code) {
       if (close != null && (date !== db?.date || !saved.has(day))) saved.set(day, close);
     });
   }
-  renderDiscoveryDetail(code, date, $("#discovery-detail"), saved, { date: sourceDate, close: stock?.c }, (rows) => {
+  renderDiscoveryDetail(code, date, $("#discovery-detail"), saved, { date: sourceDate, close: stock?.c }, (rows, breakDays) => {
     // 수급·재무는 최신 기준일 것만 있다. 지난 날짜를 볼 때는 섞지 않는다.
     const same = db?.date === date;
-    const report = buildStockReport({ date, rows, past: !same, stock: same ? stock : null, cx: same && chs?.date === date ? cx : null, fin: same ? fin : null });
+    const report = buildStockReport({ date, rows, breakDays, past: !same, stock: same ? stock : null, cx: same && chs?.date === date ? cx : null, fin: same ? fin : null });
     fillStockReport(reportRoot, report, head);
     reportRoot.querySelector(".sr-extra").append(signalBox);
     return report;

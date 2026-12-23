@@ -39,3 +39,22 @@ def test_bundle_contains_krx_volume_and_major_dart_event(tmp_path, monkeypatch):
     assert events[0]["receipt"] == receipt
     assert events[0]["facts"] == [["계약금액 (원)", "8,000,000"]]
     assert "정정" in events[0]["summary"]
+
+
+def test_bundle_refetches_all_days_when_many_codes_are_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(charts.sources, "opendart_key", lambda: "")
+    days = ["20261209", "20261210"]
+    codes = [f"{n:05d}0" for n in range(1, 61)]
+    frame = lambda cs: pd.DataFrame([[10, 15, 9, 13, 100]] * len(cs), index=cs, columns=charts.PRICE_FIELDS)
+    asked = []
+    monkeypatch.setattr(charts.sources, "daily_ohlcv", lambda want: asked.append(list(want)) or {d: frame(codes) for d in want})
+    few = {c: {"name": c} for c in codes[:40]}
+    charts.write_bundle(tmp_path, days[-1], {d: frame(codes) for d in days}, few, [], history_days=days)
+    charts.write_bundle(tmp_path, days[-1], {}, few, [], history_days=days)
+    assert asked == []                       # 종목이 다 있으면 다시 받지 않음
+    charts.write_bundle(tmp_path, days[-1], {}, {c: {"name": c} for c in codes}, [], history_days=days)
+    assert asked == [days]                   # 20개가 빠져 있으면 전체 기간을 다시 받음
+    stocks = {}
+    for i in range(16):
+        stocks.update(json.loads((tmp_path / "charts" / "candles" / f"{i}.json").read_text())["stocks"])
+    assert set(stocks) == set(codes) and all(all(v) for v in stocks.values())

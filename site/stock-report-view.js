@@ -64,8 +64,8 @@ function fillStockReport(root, rep, head) {
     <div class="sr-line ${rep.tone}"><b>${rep.line}</b><small>${head.note || "규칙으로 정리한 결론 · 뉴스는 반영하지 않음 · 매수·매도 권유가 아닙니다"}</small></div>
     <ol class="sr-steps">${rep.steps.map(([a, b], i) => `<li><i style="background:var(--sr-c${i + 1})">${i + 1}</i><b>${a}</b><small>${b}</small></li>`).join("")}</ol>`;
 
-  at("sum").innerHTML = `${srHead("yellow", "한눈에", "근거를 모아 세 줄로 정리")}
-    <div class="sr-card sr-brief">${rep.brief.map((b, i) => `<div><i style="color:var(--sr-c${[1, 3, 4][i]})">0${i + 1}</i><p><mark>${esc(b.mark)}</mark> ${esc(b.text)} ${refs(b.refs)}</p></div>`).join("")}</div>
+  at("sum").innerHTML = `${srHead("yellow", "한눈에", "근거를 모아 짧게 정리")}
+    <div class="sr-card sr-brief">${rep.brief.map((b, i) => `<div><i style="color:var(--sr-c${[1, 3, 4, 5][i]})">0${i + 1}</i><p><mark>${esc(b.mark)}</mark> ${esc(b.text)} ${refs(b.refs)}</p></div>`).join("")}</div>
     <div class="sr-tiles">${rep.tiles.map((t, i) => `<div class="sr-card"><div class="sr-tile"><span style="background:var(--sr-c${[1, 3, 4, 6][i]})">${srSvg(t.icon)}</span><p><small>${t.label}</small><b class="${srTone(t.value)}">${esc(t.value)}</b></p></div><footer>${esc(t.foot.text)} ${refs(t.foot.refs)}</footer></div>`).join("")}</div>
     ${rep.bars.length ? `${srHead("c1", "가격은 지금 어디쯤인가", "일봉 캔들 · 이동평균 · 거래량 · 자동 파동 표시 · 차트 위에 손가락이나 마우스를 올리면 그날 시세가 보입니다")}<div class="sr-card" id="sr-chart"></div>` : ""}`;
   if (rep.bars.length) mountReportChart(at("chart"), rep);

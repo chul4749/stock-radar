@@ -7,6 +7,7 @@
 
 - `site/stock-report.js`(계산)·`stock-report-view.js`(그리기)·`stock-report.css` — 종목 상세 팝업의 보고서 화면(요약·강세약세 토론·위험과 신호·수급재무·사실표 탭).
   `buildStockReport`가 이미 받은 일봉·수급·재무로 근거 12개를 강세/약세/중립/자료 없음으로 나누고 1점씩 센다(`REPORT_RULES`). 반박·리스크 문장도 규칙으로 고른다. 뉴스·계약·규제는 모르고, 점수의 예측력은 검증 안 됨 — 필터·성적표에 안 넣음.
+  가격이 끊긴 날(하루 ±30.5% 초과, 또는 `wave-events.json`의 breaks) 뒤 일봉만 쓰고, 기준일 봉이 없으면 '거래 없음'으로 결론을 내지 않는다. 제한폭 안의 권리락은 못 잡는다.
   `reportWave`는 고점 뒤 A·B·C, `reportImpulse`는 고점까지 상승 5파(세 규칙을 모두 지킬 때만). 참고용이고 점수에 안 넣는다. '3파처럼 보임'(`wave3_scan`)과는 별개. 1년 차트라 일봉 묶음은 250거래일(`discovery_chart.LOOKBACK`).
   테스트 `tests/test_stock_report.py`(node 필요). AI가 쓴 토론 글과 AI 토큰 가격 지수(실리콘데이터, 재배포 금지 약관)는 공개 사이트에 두지 않는다.
 - `collector/` — 수집기 (Python 3.12)

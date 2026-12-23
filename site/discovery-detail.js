@@ -724,7 +724,8 @@ function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
     const savedClose = saved.get(day);
     const bar = bars.get(day);
     if (!bar || (savedClose != null && savedClose !== bar[3])) {
-      return { time, close: savedClose, closeOnly: savedClose != null };
+      // bar: 봉은 있지만 저장한 종가(저녁 값)와 다른 날. 보고서는 이 확정 봉을 쓴다
+      return { time, close: savedClose, closeOnly: savedClose != null, ...(bar && { bar }) };
     }
     const [open, high, low, close, volume] = bar;
     return { time, open, high, low, close, volume };
@@ -739,7 +740,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, on
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
   const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
-  onRows?.(rows);
+  onRows?.(rows, waveCatalog?.breaks?.[code] || []);
   const short = averageSeries(rows, 5);
   const long = averageSeries(rows, 20);
   const bands = bollingerBands(rows, long);
@@ -768,8 +769,6 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, on
   }
   const last = rows.findLast(row => row.close != null);
   const lastDay = last.time.replaceAll("-", "");
-  const header = $("#detail-body [data-discovery-price]");
-  if (header) header.textContent = num(last.close);
   const incomplete = rows.some(row => row.closeOnly);
   const candleCount = rows.filter(row => row.open != null).length;
   const priceStatus = !bundle ? " · 일봉·거래량을 불러오지 못했습니다" : candleCount

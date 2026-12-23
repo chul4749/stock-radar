@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,8 @@ def run(expr, data):
 
 
 def bars(closes):
-    return [{"time": f"2026-{i // 28 + 1:02d}-{i % 28 + 1:02d}", "open": c, "high": c, "low": c, "close": c, "volume": 1} for i, c in enumerate(closes)]
+    # 마지막 봉이 2026-12-22 (기준일에 봉이 없으면 '거래 없음'이 되므로)
+    return [{"time": str(date(2026, 12, 22) - timedelta(days=len(closes) - 1 - i)), "open": c, "high": c, "low": c, "close": c, "volume": 1} for i, c in enumerate(closes)]
 
 
 def path(*points, step=20):
@@ -89,3 +91,28 @@ def test_impulse_counts_five_waves_when_rules_hold():
 
 def test_impulse_is_empty_when_wave4_overlaps_wave1():
     assert _wave([100, 200, 130, 300, 170, 380, 200, 290, 150, 180]) == []
+
+
+def test_reverse_split_uses_only_bars_after_break():
+    d = payload(path(100, 120, step=150) + path(1200, 1300, step=30), 50, 20, 90)
+    d["fin"]["as_of"] = "2026-01-02"
+    r = run("m.buildStockReport(d)", d)
+    assert r["byKey"]["cut"]["value"] == d["rows"][151]["time"]
+    assert "ma60" not in r["byKey"] and "per" not in r["byKey"] and "vp" not in r["byKey"]
+    assert abs(float(r["byKey"]["gap20"]["value"].strip("+%"))) < 10
+
+
+def test_halted_stock_gives_no_verdict():
+    d = payload(path(100, 120, step=150), 50, 20, 90, c=2240)
+    d["rows"][-1] = {"time": "2026-12-22", "close": 2240, "closeOnly": True}
+    r = run("m.buildStockReport(d)", d)
+    assert r["verdict"] == "거래 없음" and r["byKey"]["close"]["value"] == "2,240원"
+    assert "chg" not in r["byKey"] and "per" not in r["byKey"] and not r["risk"]
+
+
+def test_confirmed_close_that_differs_from_evening_close_is_used():
+    d = payload(path(100, 200, step=150), 50, 20, 90, c=195)
+    d["rows"][-1] = {"time": "2026-12-22", "close": 195, "closeOnly": True, "bar": [198, 203, 197, 200, 10]}
+    r = run("m.buildStockReport(d)", d)
+    assert r["verdict"] == "강세 우세" and r["byKey"]["close"]["value"] == "200원"
+    assert r["passed"] and [ok for label, ok in r["checks"] if "저녁 값" in label] == [None]
