@@ -13,8 +13,8 @@ def verify(root):
     latest = read_json(root / "index.json")["latest"]
     folder = root / "charts" / "candles"
     catalog = read_json(folder / "disclosures.json")
-    if catalog["date"] < latest or catalog.get("lookback", 0) < 180 or not isinstance(catalog["events"], list):
-        raise ValueError("공시 목록 또는 180거래일 일봉 묶음이 최신 기준일을 포함하지 않습니다.")
+    if catalog["date"] < latest or catalog.get("lookback", 0) < 250 or not isinstance(catalog["events"], list):
+        raise ValueError("공시 목록 또는 250거래일 일봉 묶음이 최신 기준일을 포함하지 않습니다.")
 
     days = None
     for index in range(16):

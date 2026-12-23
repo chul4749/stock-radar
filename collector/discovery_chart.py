@@ -15,7 +15,7 @@ import pandas as pd
 from . import sources
 
 PRICE_FIELDS = ["시가", "고가", "저가", "종가", "거래량"]
-LOOKBACK = 180
+LOOKBACK = 250   # 약 1년: 상세 화면 1년 차트와 상승 5파 표시용
 DART_TYPES = (
     ("자사주 소각", ("주식소각", "자기주식소각")),
     ("자사주", ("자기주식취득", "자기주식처분")),

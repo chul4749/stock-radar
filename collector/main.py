@@ -590,7 +590,8 @@ def main(argv):
         own["mh"] = safe("최대주주 지분", lambda: update_holders(base, list(dict.fromkeys(pri)), errors), errors) or {}
         own["st"] = (dart_sig or {}).get("stakes") or []
         log(f"  {time.time() - t:.0f}초")
-    write_chart_shards(base, closes, logic.net_frame(flows_hist), idx["stocks"], highs, lows, values, own)
+    write_chart_shards(base, closes, logic.net_frame(flows_hist), idx["stocks"], highs, lows, values, own,
+                       foreign=pd.DataFrame({d: fl["foreign"] for d, fl in flows_hist}).T.astype(float) if flows_hist else None)
     for c, m in mg_of.items():   # 검색 화면에도 '운용사가 20일 동안 산·판' 표시
         if c in idx["stocks"]:
             idx["stocks"][c]["mg"] = m
@@ -1086,7 +1087,7 @@ def write_discovery(base, daily, days, closes, values, breaks, stocks):
         json.dump(scan, f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def write_chart_shards(base, closes, net, stocks, highs=None, lows=None, values=None, own=None):
+def write_chart_shards(base, closes, net, stocks, highs=None, lows=None, values=None, own=None, foreign=None):
     """전 종목 60일 종가 + 20일 큰손 순매수(억) + 60일 매물대를 _shard로 16개 파일에 나눠 쓴다 (charts/, git 밖, 최신 기준일만)."""
     d = os.path.join(DATA, "charts")
     os.makedirs(d, exist_ok=True)
@@ -1116,6 +1117,8 @@ def write_chart_shards(base, closes, net, stocks, highs=None, lows=None, values=
         rec = {"c": [None if v != v else round(float(v)) for v in col]}
         if ndays and c in net.columns:
             rec["n"] = [None if v != v else round(float(v) / EOK) for v in net[c].reindex(ndays)]
+            if foreign is not None and c in foreign.columns:   # 외국인만 따로 (기관 = n - nf)
+                rec["nf"] = [None if v != v else round(float(v) / EOK) for v in foreign[c].reindex(ndays)]
         if highs is not None and lows is not None and values is not None and c in highs.columns and c in lows.columns and c in values.columns:
             vp = logic.volume_profile(highs[c].iloc[-CHART_DAYS:], lows[c].iloc[-CHART_DAYS:], col, values[c].iloc[-CHART_DAYS:])
             if vp:

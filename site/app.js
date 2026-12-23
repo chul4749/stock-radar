@@ -3066,12 +3066,22 @@ async function openStock(code) {
   const sourceDate = stock ? db.date : date;
   const starPrice = stock?.c ?? candidate?.close;
   const priceChange = stock && db.date === date ? stock.ch : candidate?.change;
-  const header = `<div class="hd"><a class="nm" href="https://m.stock.naver.com/domestic/stock/${esc(code)}" target="_blank" rel="noopener">${esc(name)}<span class="mk">${esc(market || "")} ${esc(code)}</span></a>
-    <div class="px">${starBtn({ code, name, close: starPrice, date: sourceDate })}<b data-discovery-price>${num(cutoffClose)}</b>${priceChange == null ? "" : ` <span class="${cls(priceChange)}">${signed(priceChange, 1, "%")}</span>`}</div></div>`;
   const details = stock ? stockIndexDetails(stock, db, code, cx, chs, fin, candidate) : candidate ? companyBlock(candidate) : "";
   disposeDiscoveryChart();
-  $("#detail-body").innerHTML = `${header}${discoveryDetailShell()}
-    <section class="discovery-stock-metrics"><h3>수급·재무</h3>${details}${candidate ? candidateStockDetails(candidate) : ""}</section>`;
+  $("#detail-body").innerHTML = stockReportShell(`${details}${candidate ? candidateStockDetails(candidate) : ""}`);
+  const reportRoot = $("#detail-body .sr");
+  setupReportTabs(reportRoot);
+  const head = {
+    name: `<a href="https://m.stock.naver.com/domestic/stock/${esc(code)}" target="_blank" rel="noopener">${esc(name)}</a>`,
+    star: ` ${starBtn({ code, name, close: starPrice, date: sourceDate })}`,
+    sub: [code, market, stock?.s || candidate?.sector].filter(Boolean).map(esc).join(" · "),
+    today: cutoffClose == null ? "" : `${ymd(date).replaceAll(".", "-")} KRX ${num(cutoffClose)}원${stock && db.date === date ? ` · 시총 ${eokText(stock.cap)} · 거래대금 ${eokText(stock.v)}` : ""}`,
+  };
+  // 신호·공시 차트가 들어갈 자리를 먼저 만들어 둔다 (보고서 숫자는 일봉을 받은 뒤 채움)
+  const signalBox = document.createElement("div");
+  signalBox.innerHTML = `<div class="sr-h"><i style="background:var(--sr-c1)"></i><h3>신호 차트와 공시</h3><small>골든크로스 · 볼린저밴드 · DART</small></div>${discoveryDetailShell()}`;
+  reportRoot.querySelector("#sr-risk").append(signalBox);
+  reportRoot.querySelector(".sr-top").innerHTML = `<p class="hint">보고서를 만드는 중입니다.</p>`;
   openDialog();
 
   const saved = new Map();
@@ -3082,7 +3092,14 @@ async function openStock(code) {
       if (close != null && (date !== db?.date || !saved.has(day))) saved.set(day, close);
     });
   }
-  renderDiscoveryDetail(code, date, $("#discovery-detail"), saved, { date: sourceDate, close: stock?.c });
+  renderDiscoveryDetail(code, date, $("#discovery-detail"), saved, { date: sourceDate, close: stock?.c }, (rows) => {
+    // 수급·재무는 최신 기준일 것만 있다. 지난 날짜를 볼 때는 섞지 않는다.
+    const same = db?.date === date;
+    const report = buildStockReport({ date, rows, past: !same, stock: same ? stock : null, cx: same && chs?.date === date ? cx : null, fin: same ? fin : null });
+    fillStockReport(reportRoot, report, head);
+    reportRoot.querySelector(".sr-extra").append(signalBox);
+    return report;
+  });
 }
 
 function stockIndexDetails(s, db, code, cx, chs, fin, candidate) {
@@ -3114,7 +3131,7 @@ function stockIndexDetails(s, db, code, cx, chs, fin, candidate) {
     <div class="nums">
       <div><small>5일 기관+외국인</small><b class="${cls(s.f5)}">${signed(s.f5, 0, "억")}</b><small>${s.pd}일 순매수</small></div>
       <div><small>20일 평균 대비</small><b class="${cls(s.g20)}">${signed(s.g20, 1, "%")}</b><small>60일 ${signed(s.g60, 1, "%")}</small></div>
-      <div><small>PER · PBR</small><b>${s.per == null ? "–" : num(s.per, 1)} · ${s.pbr == null ? "–" : num(s.pbr, 2)}</b><small>${s.mul != null ? `거래 평소의 ${num(s.mul, 1)}배` : ""}</small></div>
+      <div><small>PER · PBR (지난 사업연도)</small><b>${s.per == null ? "–" : num(s.per, 1)} · ${s.pbr == null ? "–" : num(s.pbr, 2)}</b><small>${s.mul != null ? `거래 평소의 ${num(s.mul, 1)}배` : ""}</small></div>
     </div>
     <p class="hint">흐름: ${trend}${s.dr != null ? ` · 60일 고점보다 −${num(s.dr, 1)}%` : ""}</p>
     ${cx?.n && chs.net_days?.length ? `<h3 class="sub">최근 ${chs.net_days.length}일 큰손(기관+외국인) 순매수</h3>${netBars(chs.net_days, cx.n)}` : ""}

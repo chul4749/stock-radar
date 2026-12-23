@@ -1,9 +1,8 @@
 "use strict";
 
 const DISCOVERY_CHART_PATH = "./vendor/lightweight-charts-5.0.9.mjs";
-const DISCLOSURE_COLOR = "#c4a3ff";
-const CROSS_COLOR = "#4aced0";
-const RECOVERY_COLOR = "#f6bf72";
+// 차트 라이브러리는 CSS 변수를 못 읽어서 지금 테마의 실제 색을 꺼내 준다
+const tone = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const BAND_EXPANSION_MIN = 5;
 const SIGNAL_VOLUME_MIN = 1.5;
 const WAVE_EXIT = { firstTrim: 0.5, trail: 0.05, horizon: 20, extensions: [1.618, 2.618] };
@@ -17,17 +16,18 @@ function discoveryDetailShell() {
     <div class="discovery-chart-card">
       <div class="discovery-toolbar" hidden>
         <div class="discovery-ranges" role="group" aria-label="차트 표시 기간">
-          <button type="button" data-bars="20" aria-pressed="false">20일</button>
-          <button type="button" data-bars="60" aria-pressed="false">60일</button>
+          <button type="button" data-bars="20" aria-pressed="false">1개월</button>
+          <button type="button" data-bars="60" aria-pressed="false">3개월</button>
           <button type="button" data-bars="all" aria-pressed="false">전체</button>
         </div>
         <div class="discovery-key"><span><i class="discovery-cross-key">─</i> 5일선</span>
-          <span><i class="discovery-ma20-key">─</i> 20일선</span></div>
+          <span><i class="discovery-ma20-key">─</i> 20일선</span>
+          <span><i style="color:var(--dc-rose)">─</i> 60일선</span><span><i style="color:var(--dc-blue)">─</i> 120일선</span></div>
         <div class="discovery-price-views" role="group" aria-label="가격 표시 방식" hidden>
           <button type="button" data-price-view="candles" aria-pressed="false">캔들봉</button>
           <button type="button" data-price-view="close" aria-pressed="false">종가 점</button>
         </div>
-        <button class="discovery-band-toggle" type="button" aria-pressed="false" hidden>볼린저밴드</button>
+        <button class="discovery-band-toggle discovery-bollinger-toggle" type="button" aria-pressed="false" hidden>볼린저밴드</button>
       </div>
       <div class="discovery-chart-plot" hidden>
         <div class="discovery-chart" aria-label="가격 및 거래량 차트"></div>
@@ -90,15 +90,17 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, cata
     const reading = event.reading ? `<p><strong>${esc(event.reading.title)}</strong> · ${esc(event.reading.detail)}</p>` : "";
     return discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${reading}${link}`);
   });
-  root.querySelector(".discovery-timeline").innerHTML = cards.length
+  root.closest(".sr").querySelector(".discovery-timeline").innerHTML = cards.length
     ? `<h3>발굴 신호와 주요 공시</h3><div class="discovery-event-list">${cards.join("")}</div>`
     : `<p class="hint">${catalogAvailable ? "저장된 신호와 주요 공시가 없습니다." : "공시 자료를 불러오지 못했습니다."}</p>`;
   return { signals, byDate };
 }
 
 function focusDiscoveryEvent(root, event) {
-  const card = root.querySelector(`#${event.id}`);
+  const report = root.closest(".sr");
+  const card = report.querySelector(`#${event.id}`);
   if (!card) return;
+  selectReportTab(report, "risk");
   card.focus({ preventScroll: true });
   card.scrollIntoView({ block: "nearest", behavior: "instant" });
 }
@@ -349,9 +351,9 @@ function attachWaveExitLines(lwc, chart, root, plan, priceFormat) {
   if (!plan?.path.length) return;
   const toggle = root.querySelector("[data-wave-lines]");
   const lineSeries = [
-    { name: "잔량 보호선", color: "#59d8b7", value: point => point.trail },
+    { name: "잔량 보호선", color: tone("--dc-green"), value: point => point.trail },
     ...plan.extensions.map((level, index) => ({
-      name: `${level.multiple}배 확장 참고가`, color: index === 0 ? "#f6bf72" : "#c4a3ff", value: () => level.price,
+      name: `${level.multiple}배 확장 참고가`, color: index === 0 ? tone("--dc-amber") : tone("--dc-violet"), value: () => level.price,
     })),
   ].map(({ name, color, value }, index) => {
     const series = chart.addSeries(lwc.LineSeries, {
@@ -388,7 +390,7 @@ function fillBandPanel(panel, band, recent) {
 }
 
 function mountBollingerBands(lwc, chart, root, rows, bands, priceFormat) {
-  const toggle = root.querySelector(".discovery-band-toggle");
+  const toggle = root.querySelector(".discovery-bollinger-toggle");
   if (!bands.some(Boolean)) return () => {};
 
   const panel = root.querySelector(".discovery-band-panel");
@@ -396,7 +398,7 @@ function mountBollingerBands(lwc, chart, root, rows, bands, priceFormat) {
   const edges = ["upper", "lower"].map(edge => {
     const line = chart.addSeries(lwc.LineSeries, {
       priceFormat, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
-      color: "#9e89d4", lineWidth: 1, visible: false,
+      color: tone("--dc-violet"), lineWidth: 1, visible: false,
     });
     line.setData(rows.map(({ time }, i) => bands[i] ? { time, value: bands[i][edge] } : { time }));
     return line;
@@ -559,10 +561,10 @@ function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filin
   const showCandles = hasCandles && preferredPriceView === "candles";
 
   const priceFormat = { type: "custom", minMove: 1, formatter: value => num(value) };
-  const up = "#ff716d", down = "#6f9fff", grid = "#263547", muted = "#a1b2c6";
+  const up = tone("--up"), down = tone("--down"), grid = tone("--line"), muted = tone("--sub");
   const chart = lwc.createChart(host, {
     autoSize: true,
-    layout: { textColor: muted, background: { color: "#121e2b" }, attributionLogo: true },
+    layout: { textColor: muted, background: { color: tone("--card") }, attributionLogo: true },
     grid: { vertLines: { color: grid, visible: false }, horzLines: { color: grid } },
     timeScale: { borderColor: grid, rightOffset: 3 },
     rightPriceScale: { borderColor: grid, scaleMargins: { top: 0.14, bottom: 0.12 } },
@@ -573,7 +575,7 @@ function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filin
   const seriesOptions = { priceFormat, priceLineVisible: false, lastValueVisible: false };
   // 종가만 확인된 날도 같은 시간축에 표시한다. 확인되지 않은 시·고·저로 봉을 만들지 않는다.
   const closeLine = chart.addSeries(lwc.LineSeries, {
-    ...seriesOptions, color: "#d9e6f2", lineWidth: 1,
+    ...seriesOptions, color: tone("--text"), lineWidth: 1,
     lineVisible: !showCandles, pointMarkersVisible: !showCandles, crosshairMarkerVisible: false,
   });
   closeLine.setData(rows.map(({ time, close }) => close == null ? { time } : { time, value: close }));
@@ -592,7 +594,7 @@ function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filin
     });
     closeOnly.setData(rows.flatMap(({ time, close, open }) => close != null && open == null ? [{ time, value: close }] : []));
   }
-  for (const [data, color] of [[short, CROSS_COLOR], [long, RECOVERY_COLOR]]) {
+  for (const [data, color] of [[short, tone("--dc-cyan")], [long, tone("--dc-amber")], [averageSeries(rows, 60), tone("--dc-rose")], [averageSeries(rows, 120), tone("--dc-blue")]]) {
     const average = chart.addSeries(lwc.LineSeries, { ...seriesOptions, color, lineWidth: 2 });
     average.setData(data);
   }
@@ -729,7 +731,7 @@ function discoveryChartRows(code, discovery, bundle, savedSeries, snapshot) {
   });
 }
 
-async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
+async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, onRows) {
   const [bundle, catalog, scan, waveCatalog] = await Promise.all([
     discoveryChartData(shardOf(code)), discoveryChartData("disclosures"), fetchDiscovery(date), publishedWaveData(),
   ]);
@@ -737,6 +739,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
   const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
+  onRows?.(rows);
   const short = averageSeries(rows, 5);
   const long = averageSeries(rows, 20);
   const bands = bollingerBands(rows, long);
@@ -774,6 +777,14 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot) {
   status.textContent = `${ymd(lastDay)} 마감${priceStatus}` +
     (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.") +
     (waveCatalog?.date === bundle?.date && waveCatalog ? "" : " · 검증된 3파 자료 없음");
+  // 숨은 탭에서는 폭이 0이라 차트가 찌그러진다 → 탭을 처음 열 때 그린다
+  const report = root.closest(".sr");
+  if (report.querySelector("#sr-risk").hidden) await new Promise(open => report.addEventListener("report-tab", function wait(event) {
+    if (event.detail !== "risk") return;
+    report.removeEventListener("report-tab", wait);
+    open();
+  }));
+  if (!root.isConnected || !$("#detail").open) return;
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);
     if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, byDate, exitPlan);

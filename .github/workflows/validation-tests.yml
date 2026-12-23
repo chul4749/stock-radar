@@ -20,4 +20,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q collector tests
       - run: python -m pytest -q tests
-      - run: node --check site/app.js && node --check site/discovery-detail.js
+      - run: node --check site/app.js && node --check site/discovery-detail.js && node --check site/stock-report.js && node --check site/stock-report-view.js
