@@ -12,7 +12,7 @@ const srTone = (v) => (/^\+/.test(v) ? "up" : /^-/.test(v) ? "down" : "");
 const srRefs = (rep, keys) => keys.map((k) => rep.byKey[k]).filter(Boolean)
   .map((f) => `<button type="button" class="sr-ref" data-fact="${f.id}" aria-label="근거 ${f.id}번: ${esc(f.label)}">${f.id}</button>`).join("");
 const srHead = (color, title, sub) => `<div class="sr-h"><i style="background:var(--sr-${color})"></i><h3>${title}</h3><small>${sub}</small></div>`;
-const SR_TABS = [["sum", "요약", "c1"], ["debate", "강세·약세 근거", "c2"], ["risk", "위험과 신호", "c6"], ["more", "수급·재무", "c4"], ["facts", "사실표·점검", "gray"]];
+const SR_TABS = [["sum", "요약", "c1"], ["debate", "강세·약세 근거", "c2"], ["risk", "위험과 공시", "c6"], ["more", "수급·재무", "c4"], ["facts", "사실표·점검", "gray"]];
 
 function stockReportShell(more, tabs = SR_TABS) {
   return `<div class="sr"><section class="sr-card sr-top"></section>
@@ -80,7 +80,7 @@ function fillStockReport(root, rep, head) {
       <p class="sr-note">근거마다 강세로 본 종목과 약세로 본 종목의 차이입니다. 위험 공시는 같은 시장 평균과의 차이입니다. 두 달치 하락장 자료라 작은 효과는 놓쳤을 수 있습니다. 이동평균은 이 결과에 따라 강세·약세로 세지 않습니다.</p></div>
     ${rest.length ? `${srHead("gray", "중립이거나 판단하지 못한 것", "")}<div class="sr-card">${`<ul class="sr-list">${rest.map((x) => `<li><b>${esc(x.name)}</b> ${esc(x.text)} ${refs(x.refs)}</li>`).join("")}</ul>`}</div>` : ""}`;
 
-  at("risk").innerHTML = `${rep.risk.length ? `${srHead("c4", "리스크", "같은 사실을 보는 3가지 시각")}<div class="sr-three">${rep.risk.map(([h, t, x], i) => `<div class="sr-card"><h4 style="color:var(--sr-c${[2, 4, 1][i]})">${h}</h4><p>${esc(t)}</p><p class="sr-note">${esc(x)}</p></div>`).join("")}</div>` : ""}
+  at("risk").innerHTML = `${srHead("c4", "위험 공시", "검증에서 이후 주가와 관계가 확인된 유일한 항목")}<div class="sr-card"><p>${rep.alert ? `${esc(rep.byKey.risk.value)} ${refs(["risk"])}` : `${rep.badge.text !== "확인 못 함" ? "기준일에 해당하는 위험 공시·투자주의가 없습니다. 안전하다는 뜻은 아닙니다." : "이 날짜에는 확인하지 못했습니다."}`}</p></div>
     ${srHead("c6", "지켜볼 변화", "이 조건이 되면 다시 볼 것 · 이후 방향을 알려주는 신호는 아닙니다")}<div class="sr-two"><div class="sr-card sr-side up"><h4>위쪽 변화</h4>${list(rep.toUp, "이미 주요 평균 가격 위에 있습니다.")}</div><div class="sr-card sr-side down"><h4>아래쪽 변화</h4>${list(rep.toDown, "계산할 자료가 없습니다.")}</div></div>
     <div class="sr-extra"></div>`;
 
@@ -110,9 +110,11 @@ function mountReportChart(host, rep) {
   const ranges = [[60, "3개월"], [120, "6개월"], [bars.length, bars.length >= 240 ? "1년" : "전체"]].filter(([n], i) => i === 2 || n < bars.length);
   host.innerHTML = `<div class="sr-bar"><div class="sr-seg" role="group" aria-label="차트 기간">${ranges.map(([n, t], i) => `<button type="button" data-n="${n}" aria-pressed="${i === ranges.length - 1}">${t}</button>`).join("")}</div>
       ${hasWave ? `<button type="button" class="sr-wbtn" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15l4-6 4 6 4-6 5 6"/></svg>파동 표시</button>` : ""}</div>
-    <div class="sr-leg"><span><i class="b" style="background:var(--sr-up)"></i>상승 봉</span><span><i class="b" style="background:var(--sr-down)"></i>하락 봉</span><span><i style="background:var(--sr-m20)"></i>20일</span><span><i style="background:var(--sr-m60)"></i>60일</span><span><i style="background:var(--sr-m120)"></i>120일</span>${wave?.up ? `<span><i style="background:var(--sr-c1)"></i>파동(상승 5파)</span>` : ""}${wave?.points.length ? `<span><i style="background:var(--sr-c3)"></i>조정(A·B·C)</span>` : ""}</div>
+    <div class="sr-leg"><span><i class="b" style="background:var(--sr-up)"></i>상승 봉</span><span><i class="b" style="background:var(--sr-down)"></i>하락 봉</span><span><i style="background:var(--sr-m20)"></i>20일</span><span><i style="background:var(--sr-m60)"></i>60일</span><span><i style="background:var(--sr-m120)"></i>120일</span>${wave?.up ? `<span><i style="background:var(--sr-c1)"></i>파동(상승 5파)</span>` : ""}${wave?.points.length ? `<span><i style="background:var(--sr-c3)"></i>조정(A·B·C)</span>` : ""}${rep.filings?.length ? `<span><i class="f"></i>공시한 날</span>` : ""}</div>
     <div class="sr-plot"><svg role="img" aria-label="일봉 캔들 차트"></svg><div class="sr-tip" hidden></div></div>${hasWave ? srWaveCard(wave) : ""}`;
   const svg = host.querySelector(".sr-plot svg"), tip = host.querySelector(".sr-tip");
+  const filed = new Map();
+  for (const e of rep.filings || []) { const d = isoDay(e.date), bar = bars.find((b) => b.time >= d); if (bar && d >= bars[0].time) filed.set(bar.time, [...(filed.get(bar.time) || []), filingLabel(e.kind)]); }
   let count = bars.length, showWave = hasWave, geo;
 
   const draw = () => {
@@ -134,6 +136,7 @@ function mountReportChart(host, rep) {
       const c = `var(--sr-${b.close >= b.open ? "up" : "down"})`, top = y(Math.max(b.open, b.close)), vh = (b.volume || 0) / vmax * VH;
       h += `<path d="M${f(x(i))} ${f(y(b.high))}V${f(y(b.low))}" stroke="${c}"/><rect x="${f(x(i) - bw / 2)}" y="${f(top)}" width="${f(bw)}" height="${f(Math.max(1, y(Math.min(b.open, b.close)) - top))}" fill="${c}"/><rect x="${f(x(i) - bw / 2)}" y="${f(base - vh)}" width="${f(bw)}" height="${f(vh)}" fill="${c}" opacity=".32"/>`;
     });
+    B.forEach((b, i) => { if (filed.has(b.time)) h += `<circle cx="${f(x(i))}" cy="${f(base - VH - 9)}" r="4" fill="var(--sr-c4)" stroke="var(--sr-card)" stroke-width="1.5"/>`; });
     const poly = (pts, c, w, dash = "") => (pts.length > 1 ? `<polyline points="${pts.map(([a, b]) => `${f(a)},${f(b)}`).join(" ")}" fill="none" stroke="var(--sr-${c})" stroke-width="${w}" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>` : "");
     for (const d of [20, 60, 120]) h += poly(B.map((_, i) => [x(i), avg[d][i + from]]).filter(([, v]) => v != null && v <= max && v >= min).map(([a, v]) => [a, y(v)]), `m${d}`, 1.5);
     const ih = B.findIndex((b) => b.high === hi), il = B.findIndex((b) => b.low === lo);
@@ -163,7 +166,7 @@ function mountReportChart(host, rep) {
     if (!b) return hide();
     const p = geo.B[i - 1]?.close, r = p ? (b.close / p - 1) * 100 : null, cur = svg.querySelector(".cur");
     cur.setAttribute("x1", geo.x(i)); cur.setAttribute("x2", geo.x(i)); cur.setAttribute("visibility", "visible");
-    tip.innerHTML = `<b>${b.time}</b>종가 ${num(b.close)}원${r == null ? "" : ` <span class="${r > 0 ? "up" : r < 0 ? "down" : ""}">${r > 0 ? "+" : ""}${num(r, 1)}%</span>`}<br>시가 ${num(b.open)} · 고가 ${num(b.high)}<br>저가 ${num(b.low)}${b.volume == null ? "" : `<br>거래량 ${num(b.volume)}주`}`;
+    tip.innerHTML = `<b>${b.time}</b>종가 ${num(b.close)}원${r == null ? "" : ` <span class="${r > 0 ? "up" : r < 0 ? "down" : ""}">${r > 0 ? "+" : ""}${num(r, 1)}%</span>`}<br>시가 ${num(b.open)} · 고가 ${num(b.high)}<br>저가 ${num(b.low)}${b.volume == null ? "" : `<br>거래량 ${num(b.volume)}주`}${filed.has(b.time) ? `<br>공시: ${[...new Set(filed.get(b.time))].map(esc).join(", ")}` : ""}`;
     tip.hidden = false;
     tip.style.left = `${geo.x(i) > geo.PW / 2 ? Math.max(0, geo.x(i) - tip.offsetWidth - 12) : geo.x(i) + 12}px`;
   });

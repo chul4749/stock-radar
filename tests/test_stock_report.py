@@ -59,7 +59,7 @@ def test_risk_filing_is_shown_first():
 
 def test_missing_data():
     r = run("m.buildStockReport(d)", {"date": "20261222", "rows": bars(path(100, 200, step=150)), "stock": None, "cx": None, "fin": None})
-    assert r["badge"]["text"] == "확인 못 함" and r["bull"] == r["bear"] == 0 and not r["risk"]
+    assert r["badge"]["text"] == "확인 못 함" and r["bull"] == r["bear"] == 0 and not r["alert"]
     empty = run("m.buildStockReport(d)", {"date": "20261222", "rows": [], "stock": None, "cx": None, "fin": None})
     assert empty["badge"]["text"] == "확인 못 함" and empty["wave"] is None
 
@@ -120,7 +120,7 @@ def test_halted_stock_is_marked():
     d["rows"][-1] = {"time": "2026-12-22", "close": 2240, "closeOnly": True}
     r = run("m.buildStockReport(d)", d)
     assert r["badge"]["text"] == "거래 없음" and r["byKey"]["close"]["value"] == "2,240원"
-    assert "chg" not in r["byKey"] and "per" not in r["byKey"] and not r["risk"]
+    assert "chg" not in r["byKey"] and "per" not in r["byKey"] and not r["alert"]
 
 
 def test_confirmed_close_that_differs_from_evening_close_is_used():

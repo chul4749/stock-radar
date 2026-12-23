@@ -73,7 +73,7 @@ dialog#detail:has(.sr) { width: min(880px, calc(100vw - 20px)); background: var(
 .sr-wbtn { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--sr-chip); color: var(--sr-sub); font-size: 14px !important; font-weight: 700 !important; }
 .sr-wbtn svg { stroke: currentColor; } .sr-wbtn[aria-pressed="true"] { background: var(--sr-c1); color: #fff; }
 .sr-leg { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 14px 0 0; font-size: 13px; }
-.sr-leg i { display: inline-block; width: 13px; height: 3px; margin-right: 5px; border-radius: 2px; vertical-align: middle; } .sr-leg i.b { width: 7px; height: 11px; }
+.sr-leg i { display: inline-block; width: 13px; height: 3px; margin-right: 5px; border-radius: 2px; vertical-align: middle; } .sr-leg i.b { width: 7px; height: 11px; } .sr-leg i.f { width: 9px; height: 9px; border-radius: 50%; background: var(--sr-c4); }
 .sr-plot { position: relative; }
 .sr-plot svg { display: block; width: 100%; touch-action: pan-y; }
 .sr-plot text { fill: var(--sr-sub); font-size: 12px; } .sr-plot text.k { fill: var(--sr-ink); font-weight: 700; paint-order: stroke; stroke: var(--sr-card); stroke-width: 3px; }
@@ -90,8 +90,8 @@ dialog#detail:has(.sr) { width: min(880px, calc(100vw - 20px)); background: var(
 .sr-rules li { padding: 3px 11px; border-radius: 13px; background: var(--sr-okbg); color: var(--sr-ok); font-size: 13px; font-weight: 600; }
 .sr-note { color: var(--sr-sub); font-size: 13px; margin-top: 11px !important; }
 
-.sr-two, .sr-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .sr-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sr h4 { font-size: 17px; font-weight: 800; } .sr-three p { margin-top: 7px; }
+.sr-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sr h4 { font-size: 17px; font-weight: 800; }
 .sr-side.up { border-top: 4px solid var(--sr-up); } .sr-side.down { border-top: 4px solid var(--sr-down); }
 .sr-card.sr-side { color: var(--sr-ink); } .sr-side.up h4 { color: var(--sr-up); } .sr-side.down h4 { color: var(--sr-down); }
 .sr-list { margin-top: 10px !important; padding-left: 18px; } .sr-card > .sr-list:first-child { margin-top: 0 !important; } .sr-list li + li { margin-top: 10px; }
@@ -111,7 +111,7 @@ dialog#detail:has(.sr) { width: min(880px, calc(100vw - 20px)); background: var(
   .sr-top h2 { font-size: 27px; } .sr-price b { font-size: 25px; } .sr-ver { text-align: left; } .sr-ver b { font-size: 30px; }
   .sr-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 13px; } .sr-steps li:nth-child(4)::before { display: none; }
   .sr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; } .sr-tiles .sr-card { padding: 14px 12px 10px; } .sr-tile { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .sr-two, .sr-three { grid-template-columns: minmax(0, 1fr); }
+  .sr-two { grid-template-columns: minmax(0, 1fr); }
   .sr-brief > div { grid-template-columns: 32px minmax(0, 1fr); }
   .sr-check > div { grid-template-columns: minmax(0, 1fr) 62px 112px; gap: 7px; }
 }

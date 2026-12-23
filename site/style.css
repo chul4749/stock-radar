@@ -296,9 +296,6 @@ table.rgtbl td small { display: block; font-size: 10px; color: var(--faint); }
 table.rgtbl th small { font-weight: 400; color: var(--faint); font-size: 10px; }
 table.rgtbl tr.cur th, table.rgtbl tr.cur td { background: var(--neutral-bg); }
 .fit p.prod { font-size: 12px; color: var(--sub); }
-.tabs button[data-fit]::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 4px; vertical-align: 2px; background: var(--neutral); }
-.tabs button[data-fit="good"]::after { background: var(--calm); }
-.tabs button[data-fit="bad"]::after { background: var(--fear); }
 .scorerow { margin: 8px 0 2px; font-size: 13px; color: var(--sub); }
 .scorerow .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .scorerow b { color: var(--text); font-size: 15px; }
@@ -642,7 +639,6 @@ table.mythsum th { font-size: 13px; }
 .tvmk.sell { color: var(--down); transform: translate(-50%, calc(-100% - 3px)); }
 
 .tile svg.wsk { width: 100%; max-width: 320px; height: 110px; display: block; margin: 4px 0 2px; }
-.exit .xw3 { margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--neutral-bg); font-size: 13px; line-height: 1.5; }
 .ownch { position: relative; margin: 2px 0 4px; }
 .ownch svg { width: 100%; height: 110px; display: block; overflow: visible; }
 .ownch .yl { position: absolute; left: 2px; transform: translateY(-50%); font-size: 10px; color: var(--faint); background: var(--card); padding: 0 2px; line-height: 1.2; pointer-events: none; }
@@ -774,3 +770,17 @@ div.xexp { padding: 8px 10px; border-radius: 8px; background: var(--neutral-bg);
 .exit-research-table { table-layout:fixed; width:100%; }
 .exit-research-table th,.exit-research-table td { overflow-wrap:anywhere; }
 .exit-research-table th:first-child { width:30%; }
+
+/* 접는 칸과 기록 탭 안의 메뉴 */
+.sec-fold { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 0 12px; }
+.sec-fold > summary { padding: 12px 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.sec-fold > summary small { font-size: 12px; font-weight: 400; color: var(--sub); margin-left: 4px; }
+.sec-fold[open] { padding-bottom: 12px; }
+.sec-fold > button.info { font-size: 13px; }
+.rec-tabs { display: flex; gap: 6px; margin: 14px 0 4px; }
+.rec-tabs a { padding: 7px 14px; border: 1px solid var(--line); border-radius: 18px; font-size: 14px; color: var(--sub); text-decoration: none; }
+.rec-tabs a[aria-current] { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
+.stoprow { margin: 8px 0 0; font-size: 14px; }
+.stoprow small { color: var(--sub); }
+.cardmore { margin-top: 4px; }
+#market-now .chk { margin: 8px 0; }

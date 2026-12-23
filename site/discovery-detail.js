@@ -5,7 +5,6 @@ const DISCOVERY_CHART_PATH = "./vendor/lightweight-charts-5.0.9.mjs";
 const tone = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const BAND_EXPANSION_MIN = 5;
 const SIGNAL_VOLUME_MIN = 1.5;
-const WAVE_EXIT = { firstTrim: 0.5, trail: 0.05, horizon: 20, extensions: [1.618, 2.618] };
 const isoDay = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 let liveDiscoveryChart;
 let disposeChartLabels;
@@ -13,6 +12,9 @@ let preferredPriceView = "candles";
 
 function discoveryDetailShell() {
   return `<section class="discovery-detail" id="discovery-detail" aria-label="일봉·거래량과 공시">
+    <section class="discovery-timeline discovery-filings" aria-label="주요 공시"></section>
+    <details class="discovery-more"><summary>골든크로스·볼린저밴드 차트 열기</summary>
+    <p class="hint">2025.12~2026.12 기록에서 골든크로스가 난 종목은 5거래일 뒤 시장 평균보다 0.7%p 낮았습니다. 살 신호가 아니라 모양을 확인하는 용도입니다.</p>
     <div class="discovery-chart-card">
       <div class="discovery-toolbar" hidden>
         <div class="discovery-ranges" role="group" aria-label="차트 표시 기간">
@@ -33,13 +35,12 @@ function discoveryDetailShell() {
         <div class="discovery-chart" aria-label="가격 및 거래량 차트"></div>
         <div class="discovery-chart-labels"></div>
       </div>
-      <section class="discovery-wave-exit" aria-label="3파 보유자 익절 참고" hidden></section>
       <section class="discovery-cross-context" aria-label="최근 골든크로스 당일 비교" hidden></section>
       <section class="discovery-band-panel" aria-label="볼린저밴드 위치와 폭" hidden></section>
       <div class="discovery-chart-quote" hidden></div>
       <p class="discovery-chart-status">차트를 불러오는 중입니다.</p>
     </div>
-    <section class="discovery-timeline" aria-label="발굴 신호와 주요 공시"></section>
+    <section class="discovery-timeline discovery-crosses" aria-label="골든크로스 기록"></section></details>
   </section>`;
 }
 
@@ -65,14 +66,13 @@ function discoveryEventCard(event, id, body) {
     <h4>${esc(event.title)}</h4>${body}</article>`;
 }
 
-function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, catalogAvailable) {
+function fillDiscoveryTimeline(root, events, signalRows, crossFacts, catalogAvailable) {
   const signals = signalRows.flatMap(row => row.signals.map(type => ({
     date: row.date, type, title: signalLabel(type), badge: "발굴 신호",
     summary: type === "cross" ? "5일 이동평균선이 20일 이동평균선 위로 올라섰습니다." : "마감 가격이 20일 이동평균선 위로 올라섰습니다.",
     facts: type === "cross" ? crossFacts.get(row.date)?.facts : undefined,
     reading: type === "cross" ? crossFacts.get(row.date)?.verdict : undefined,
   })));
-  signals.push(...waves);
   const waiting = [...signals, ...events.map(event => ({ ...event, type: "filing", badge: filingLabel(event.kind) }))]
     .sort((a, b) => b.date.localeCompare(a.date) || Number(a.type === "filing") - Number(b.type === "filing"));
   const byDate = new Map();
@@ -88,11 +88,14 @@ function fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, cata
     const facts = event.facts?.length ? `<dl>${event.facts.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>` : "";
     const link = /^\d{14}$/.test(event.receipt || "") ? `<a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${event.receipt}" target="_blank" rel="noopener noreferrer">DART 원문 보기</a>` : "";
     const reading = event.reading ? `<p><strong>${esc(event.reading.title)}</strong> · ${esc(event.reading.detail)}</p>` : "";
-    return discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${reading}${link}`);
+    return { filing: event.type === "filing", html: discoveryEventCard(event, id, `<p>${esc(summary)}</p>${facts}${reading}${link}`) };
   });
-  root.closest(".sr").querySelector(".discovery-timeline").innerHTML = cards.length
-    ? `<h3>발굴 신호와 주요 공시</h3><div class="discovery-event-list">${cards.join("")}</div>`
-    : `<p class="hint">${catalogAvailable ? "저장된 신호와 주요 공시가 없습니다." : "공시 자료를 불러오지 못했습니다."}</p>`;
+  const list = (items) => `<div class="discovery-event-list">${items.map((x) => x.html).join("")}</div>`;
+  const filings = cards.filter((x) => x.filing), crosses = cards.filter((x) => !x.filing);
+  root.querySelector(".discovery-filings").innerHTML = filings.length
+    ? list(filings.slice(0, 4)) + (filings.length > 4 ? `<details class="discovery-more"><summary>이전 공시 ${filings.length - 4}건 더 보기</summary>${list(filings.slice(4))}</details>` : "")
+    : `<p class="hint">${catalogAvailable ? "저장된 주요 공시가 없습니다." : "공시 자료를 불러오지 못했습니다."}</p>`;
+  root.querySelector(".discovery-crosses").innerHTML = crosses.length ? `<h3>골든크로스 기록</h3>${list(crosses)}` : "";
   return { signals, byDate };
 }
 
@@ -101,6 +104,7 @@ function focusDiscoveryEvent(root, event) {
   const card = report.querySelector(`#${event.id}`);
   if (!card) return;
   selectReportTab(report, "risk");
+  for (let box = card.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
   card.focus({ preventScroll: true });
   card.scrollIntoView({ block: "nearest", behavior: "instant" });
 }
@@ -244,133 +248,11 @@ function fillGoldenCrossSummary(root, facts) {
   panel.hidden = false;
 }
 
-// 동일한 Python 검증 엔진이 생산한 확정 이벤트만 사용한다.
-function publishedWaveCandidates(rows, bands, catalog, code, bundle, date) {
-  if (!catalog || !bundle || catalog.date !== bundle.date || date < catalog.from || date > catalog.date) return [];
-  const position = new Map(rows.map((row, i) => [row.time.replaceAll("-", ""), i]));
-  const result = [];
-  for (const e of catalog.events?.[code] || []) {
-    if (e.date > date) continue;
-    const index = position.get(e.date);
-    const bar = rows[index];
-    if (!bar || bar.closeOnly || !Number.isFinite(bar.close)) continue;
-    const rise = e.peak[1] - e.start[1], retracement = (e.peak[1]-e.pullback[1])/rise;
-    const pivotText = ([d, price]) => `${d.slice(4,6)}.${d.slice(6)} · ${num(price)}원`;
-    const compare = eventDayComparison(rows, bands, index, e.ratio);
-    result.push({
-      date: e.date, type: "wave", badge: "관찰용", title: "3파 관찰 · 60일 고점 돌파",
-      pullbackIndex: position.get(e.pullback[0]), firstRise: rise, secondLow: e.pullback[1], breakoutPrice: e.breakout,
-      summary: "상승 후 눌림을 거친 종가가 직전 60거래일 최고가를 넘었습니다.",
-      facts: [["첫 상승 시작점", pivotText(e.start)], ["첫 상승 고점", pivotText(e.peak)],
-        ["눌림 저점", `${pivotText(e.pullback)} · 상승폭의 ${num(retracement*100,1)}% 되돌림`],
-        ["돌파 기준 → 종가", `${num(e.breakout)}원 → ${num(bar.close)}원`],
-        ["파동 무효화", `첫 상승 시작가 ${num(e.start[1])}원 하회`], ...compare.facts],
-      reading: {title: "보유자 관찰용 · 검증 가설", detail: "고가·저가 변곡점은 2거래일 뒤 확정. 눌림 23.6~78.6%, 거래량 직전 21일 평균 1.5배 이상. 성적표와 동일한 신호이며 매도 규칙 확정이 아닙니다."}
-    });
-  }
-  return result;
-}
-
 function publishedWaveData() {
   const key = "wave-events";
   return (shardCache[key] ||= fetch("data/wave-events.json", {cache:"no-cache"})
     .then(r => r.ok ? r.json() : null).catch(() => null)
     .then(r => { if (!r) delete shardCache[key]; return r; }));
-}
-
-function waveExitPlan(rows, wave, settings = WAVE_EXIT) {
-  const start = rows.findIndex(row => row.time === isoDay(wave.date));
-  if (start < 0 || rows[start].close == null) return null;
-  const extensions = settings.extensions.map(multiple => ({
-    multiple, price: wave.secondLow + wave.firstRise * multiple, reachedOn: null,
-  }));
-  const path = [];
-  let peak = rows[start].close;
-  let status = "open";
-  let previous = peak;
-  for (let index = start; index < rows.length && index - start <= settings.horizon; index++) {
-    const { close, time } = rows[index];
-    if (rows[index].waveBreak || !Number.isFinite(close) || close <= 0 || Math.abs(close / previous - 1) > 0.305) {
-      status = "unverified";
-      break;
-    }
-    previous = close;
-    peak = Math.max(peak, close);
-    const trail = peak * (1 - settings.trail);
-    path.push({ time, close, trail });
-    for (const level of extensions) if (!level.reachedOn && close >= level.price) level.reachedOn = time;
-    if (index - start === settings.horizon) {
-      status = "expired";
-      break;
-    }
-    if (close < trail) {
-      status = "breached";
-      break;
-    }
-  }
-  return { date: wave.date, settings, extensions, status, path, last: path.at(-1), peak };
-}
-
-function fillWaveExitPanel(root, plan) {
-  if (!plan) return;
-  const panel = root.querySelector(".discovery-wave-exit");
-  const { date, status, settings, extensions, last, peak } = plan;
-  const pct = num(settings.trail * 100);
-  const trim = num(settings.firstTrim * 100);
-  const until = ymd(last.time.replaceAll("-", ""));
-  const state = {
-    open: "보호선 추적 중",
-    breached: `${until} 종가가 보호선을 이탈했습니다. 모의 정리 기준은 다음 시가입니다.`,
-    expired: `${until} 종가로 ${settings.horizon}거래일 관찰을 마쳤습니다.`,
-    unverified: "종가 공백 또는 큰 가격 단절 이후는 확인할 수 없습니다.",
-  }[status];
-  panel.innerHTML = `<div class="discovery-wave-exit-header">
-      <h4>3파 보유자 익절 참고 <time datetime="${isoDay(date)}">${ymd(date)} 감지</time></h4>
-      <button type="button" data-wave-lines aria-pressed="false" hidden>차트에 가격선 표시</button>
-    </div>
-    <p><strong>검증 중인 가설</strong> · 감지 다음 시가에 ${trim}% 정리 참고 (기본 전략 변경 아님)</p>
-    <dl class="discovery-wave-exit-values">
-      <div>
-        <dt>잔량 보호선</dt><dd>${num(last.trail)}원</dd>
-        <dd class="discovery-wave-level-use">종가가 밑돌면 잔량 정리 검토</dd>
-        <dd class="discovery-wave-level-detail">감지 후 최고 종가 ${num(peak)}원에서 ${pct}% 아래</dd>
-      </div>
-      ${extensions.map((level, index) => `<div>
-        <dt>${level.multiple}배 확장 참고가</dt><dd>${num(level.price)}원</dd>
-        <dd class="discovery-wave-level-use">${index === 0 ? "도달하면 일부 익절 검토" : "추가 상승으로 도달하면 잔량 익절 검토"}</dd>
-        <dd class="discovery-wave-level-detail">${level.reachedOn
-          ? `${ymd(level.reachedOn.replaceAll("-", "")).slice(5)} 종가 도달` : "관찰 기간 중 종가 미도달"}</dd>
-      </div>`).join("")}
-    </dl>
-    <small class="discovery-wave-exit-formula">확장 참고가 = 2파 눌림 저점 + 1파 상승폭 × 해당 배수</small>
-    <small class="discovery-wave-exit-status" data-status="${status}">${esc(state)}</small>`;
-  panel.hidden = false;
-}
-
-function attachWaveExitLines(lwc, chart, root, plan, priceFormat) {
-  if (!plan?.path.length) return;
-  const toggle = root.querySelector("[data-wave-lines]");
-  const lineSeries = [
-    { name: "잔량 보호선", color: tone("--dc-green"), value: point => point.trail },
-    ...plan.extensions.map((level, index) => ({
-      name: `${level.multiple}배 확장 참고가`, color: index === 0 ? tone("--dc-amber") : tone("--dc-violet"), value: () => level.price,
-    })),
-  ].map(({ name, color, value }, index) => {
-    const series = chart.addSeries(lwc.LineSeries, {
-      title: name, priceFormat, color, lineWidth: 1, lineStyle: index ? lwc.LineStyle.Dashed : lwc.LineStyle.Solid,
-      visible: false, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
-      pointMarkersVisible: plan.path.length === 1, autoscaleInfoProvider: () => null,
-    });
-    series.setData(plan.path.map(point => ({ time: point.time, value: value(point) })));
-    return series;
-  });
-  toggle.hidden = false;
-  toggle.addEventListener("click", () => {
-    const show = toggle.getAttribute("aria-pressed") !== "true";
-    lineSeries.forEach(line => line.applyOptions({ visible: show }));
-    toggle.setAttribute("aria-pressed", show);
-    toggle.textContent = show ? "차트 가격선 숨기기" : "차트에 가격선 표시";
-  });
 }
 
 function fillBandPanel(panel, band, recent) {
@@ -550,7 +432,7 @@ function chartLabels(chart, priceSeries, layer, annotations, onSelect) {
   return { dispose, refresh };
 }
 
-function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filingByDate, exitPlan) {
+function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filingByDate) {
   const host = root.querySelector(".discovery-chart");
   const quote = root.querySelector(".discovery-chart-quote");
   const ranges = root.querySelector(".discovery-ranges");
@@ -617,7 +499,6 @@ function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filin
     const time = isoDay(event.date);
     const row = rowByTime.get(time);
     if (row?.close == null) return [];
-    if (event.type === "wave") return [{ event, type: event.type, text: "3파 관찰", time, price: row.close }];
     const isCross = event.type === "cross";
     const now = longByDate.get(time);
     const previousTime = previousByTime.get(time);
@@ -671,7 +552,6 @@ function mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, filin
   const latest = rows.findLast(row => row.close != null);
   closeLine.createPriceLine({ price: latest.close, color: muted, lineWidth: 1, lineStyle: lwc.LineStyle.Dotted });
   const showBand = mountBollingerBands(lwc, chart, root, rows, bands, priceFormat);
-  attachWaveExitLines(lwc, chart, root, exitPlan, priceFormat);
   let shownQuote;
   const showQuote = row => {
     if (row === shownQuote) return;
@@ -739,8 +619,11 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, on
   const discovery = { date, signals: (scan?.items || []).filter(row => row.code === code) };
   if (!root.isConnected || !$("#detail").open) return;
   const status = root.querySelector(".discovery-chart-status");
-  const rows = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
-  onRows?.(rows, waveCatalog?.breaks?.[code] || []);
+  const saved = discoveryChartRows(code, discovery, bundle, savedSeries, snapshot);
+  const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
+  onRows?.(saved, waveCatalog?.breaks?.[code] || [], events);
+  // 저녁 종가와 확정 일봉이 다른 날은 보고서와 똑같이 확정 일봉을 쓴다 (한 화면에 종가가 두 개로 보이지 않게)
+  const rows = saved.map(({ time, bar, ...row }) => bar ? { time, open: bar[0], high: bar[1], low: bar[2], close: bar[3], volume: bar[4] } : { time, ...row });
   const short = averageSeries(rows, 5);
   const long = averageSeries(rows, 20);
   const bands = bollingerBands(rows, long);
@@ -748,20 +631,7 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, on
   const crossFacts = goldenCrossFacts(rows, bands, signalRows);
   fillGoldenCrossSummary(root, crossFacts);
 
-  const events = (catalog?.events || []).filter(event => event.code === code && event.date <= discovery.date);
-  const breakDays = new Set(waveCatalog?.breaks?.[code] || []);
-  rows.forEach(row => { row.waveBreak = breakDays.has(row.time.replaceAll("-", "")); });
-  const waves = publishedWaveCandidates(rows, bands, waveCatalog, code, bundle, date);
-  const exitPlans = waves.map(wave => {
-    const plan = waveExitPlan(rows, wave);
-    if (plan) {
-      wave.facts.push(...plan.extensions.map(level => [`${level.multiple}배 확장 참고가`, `${num(level.price)}원`]));
-    }
-    return plan;
-  });
-  const exitPlan = exitPlans.at(-1);
-  fillWaveExitPanel(root, exitPlan);
-  const { signals, byDate } = fillDiscoveryTimeline(root, events, signalRows, crossFacts, waves, Boolean(catalog));
+  const { signals, byDate } = fillDiscoveryTimeline(root, events, signalRows, crossFacts, Boolean(catalog));
 
   if (!rows.some(row => row.close != null)) {
     status.textContent = "이 기준일의 KRX 일봉·거래량 기록이 아직 없습니다.";
@@ -774,19 +644,14 @@ async function renderDiscoveryDetail(code, date, root, savedSeries, snapshot, on
   const priceStatus = !bundle ? " · 일봉·거래량을 불러오지 못했습니다" : candleCount
     ? ` · 일봉 ${candleCount}거래일${incomplete ? " · 일부 날짜는 종가만 표시" : ""}` : " · 종가만 확인됨";
   status.textContent = `${ymd(lastDay)} 마감${priceStatus}` +
-    (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.") +
-    (waveCatalog?.date === bundle?.date && waveCatalog ? "" : " · 검증된 3파 자료 없음");
-  // 숨은 탭에서는 폭이 0이라 차트가 찌그러진다 → 탭을 처음 열 때 그린다
-  const report = root.closest(".sr");
-  if (report.querySelector("#sr-risk").hidden) await new Promise(open => report.addEventListener("report-tab", function wait(event) {
-    if (event.detail !== "risk") return;
-    report.removeEventListener("report-tab", wait);
-    open();
-  }));
+    (catalog ? "" : " · 공시 자료를 불러오지 못했습니다.");
+  // 접힌 칸에서는 폭이 0이라 차트가 찌그러진다 → 칸을 처음 열 때 그린다
+  const box = root.querySelector(".discovery-more:has(.discovery-chart-card)");
+  if (!box.open) await new Promise(open => box.addEventListener("toggle", open, { once: true }));
   if (!root.isConnected || !$("#detail").open) return;
   try {
     const lwc = await import(DISCOVERY_CHART_PATH);
-    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, byDate, exitPlan);
+    if (root.isConnected && $("#detail").open) mountDiscoveryChart(lwc, root, rows, short, long, bands, signals, byDate);
   } catch (error) {
     disposeDiscoveryChart();
     root.querySelector(".discovery-chart-plot").hidden = true;

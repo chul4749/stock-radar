@@ -260,25 +260,19 @@ function buildStockReport({ stock: s, cx, fin, rows: rawRows, date, past, breakD
   if (has("PER", -1) && has("영업이익", 1)) say(1, "영업이익은 전년보다 나아지고 있습니다.", "일부 인정", "나아지고는 있지만 가격 부담은 그대로입니다.", ["op1"]);
   if (has("매물대", -1) && has("공시", 1)) say(1, "회사 사람이나 큰손, 자사주의 '사는' 공시가 있었습니다.", "일부 인정", "매물을 모두 받을 규모인지는 알 수 없습니다.", ["ds"]);
 
-  const lowText = byKey.low60?.value;
-  const risk = halted || !(bull + bear) ? [] : [
-    ["위험을 감수하는 시각", `강세 근거 ${bull}개를 더 무겁게 봅니다. 지금 가격이 우려를 이미 반영했다고 가정합니다.`, lowText ? `틀리는 경우: 60거래일 최저가 ${lowText}이 깨질 때` : "틀리는 경우: 이익 추정치가 내려갈 때"],
-    ["균형을 보는 시각", "가격이 평균선을 넘는지와 외국인·기관 수급이 같은 방향인지를 함께 봅니다.", "틀리는 경우: 둘이 엇갈린 채 가격만 먼저 움직일 때"],
-    ["손실을 먼저 보는 시각", `약세 근거 ${bear}개를 더 무겁게 봅니다. 불확실성이 줄기 전에는 변동이 크다고 가정합니다.`, next ? `틀리는 경우: ${next.days}일 평균 ${won(next.avg)}을 회복할 때` : "틀리는 경우: 수급이 계속 들어올 때"]];
-
   const allRefs = [...items, ...toUp, ...toDown, ...brief, ...rebut].flatMap((x) => x.refs);
   const checks = [
     ["모든 근거 번호가 사실표에 있음", allRefs.every((k) => byKey[k])],
     ["종가가 그날 고가·저가 안에 있음 (어긋나면 확정 전 종가일 수 있음)", bars.every((b) => b.high >= Math.max(b.open, b.close) && b.low <= Math.min(b.open, b.close))],
     [evening ? "종목표 종가는 저녁 값이라 확정된 일봉 종가와 다름 (일봉 종가로 계산)" : "일봉 종가와 종목표 종가가 같음", s && last != null && !evening ? s.c === last : null]];
   const passed = checks.every(([, ok]) => ok !== false);
-  const steps = [["사실표", `${facts.length}개 사실`], ["강세·약세", `근거 ${bull + bear}개`], ["반박", `${rebut.length}개`], ["리스크", risk.length ? "3가지 시각" : "자료 부족"], ["검증", "예측력 확인 안 됨"], ["정리·점검", passed ? "통과" : "확인 필요"]];
+  const steps = [["사실표", `${facts.length}개 사실`], ["강세·약세", `근거 ${bull + bear}개`], ["반박", `${rebut.length}개`], ["위험 공시", badge.text], ["검증", "예측력 확인 안 됨"], ["정리·점검", passed ? "통과" : "확인 필요"]];
   const foot = (text, ...k) => ({ text, refs: k.filter((x) => byKey[x]) });
   const tiles = [
     ["trend", "최근 20거래일", "chg20", foot("한 달 남짓 흐름", "chg20")], ["peak", bars.length >= 240 ? "1년 고점 대비" : "최고가 대비", "drop", foot(`최근 ${bars.length}거래일 고가 기준`, "drop")],
     byKey.net20f ? ["people", "외국인 20일 순매수", "net20f", foot(`5일 ${byKey.net5f.value}`, "net5f")] : ["people", "외국인+기관 20일", "net20", foot(byKey.net5 ? `5일 ${byKey.net5.value}` : "", "net5")], ["bars", "PER", "per", foot(byKey.op1 ? `이익 ${byKey.op1.value}` : "최근 실적 기준", byKey.op1 ? "op1" : "per")],
   ].filter(([, , k]) => byKey[k]).map(([icon, label, k, f]) => ({ icon, label, value: byKey[k].value, foot: f }));
-  return { date, facts, byKey, items, bull, bear, alert, badge, line, brief, rebut, risk, checks, passed, steps, tiles, toUp, toDown, bars, wave: reportWave(bars) };
+  return { date, facts, byKey, items, bull, bear, alert, badge, line, brief, rebut, checks, passed, steps, tiles, toUp, toDown, bars, wave: reportWave(bars) };
 }
 
 if (typeof module !== "undefined") module.exports = { buildStockReport, reportAfterBreak, reportWave, reportZigzag, REPORT_RULES, REPORT_CHECK };
