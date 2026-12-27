@@ -1366,15 +1366,20 @@ def entry_signals(t):
 
 # ---------------------------------------------------------------- 아침 요약
 
-def us_market_stale(items, today_ymd):
-    """미국 휴장 다음 날(추수감사절 등): 미국 지수 마감일이 '어젯밤 미국장'(한국 오늘의 전 평일)보다 이르면 True.
-    이때 숫자는 이미 전날 한국장이 반영한 것이라 새 신호가 아니다."""
+def us_market_stale(items, today_ymd, last_kr=None):
+    """미국 휴장 다음 날(추수감사절 등): 미국 지수 마감일이 직전 한국 거래일보다 이르면 True.
+    이때 숫자는 이미 전날 한국장이 반영한 것이라 새 신호가 아니다.
+    last_kr: 오늘 전 마지막 한국 거래일(YYYYMMDD, 수집 날짜 목록) — 없으면 전 평일로 대신.
+    (12/25처럼 한국만 쉰 뒤엔 미국 12/24 마감이 아직 반영 안 됐으므로 전 평일 12/25로 비교하면 틀림)"""
     d = next((x["date"] for x in items if x["key"] in ("ewy", "sp500") and x.get("date")), None)
     if not d:
         return False
-    exp = datetime.strptime(today_ymd, "%Y%m%d") - timedelta(days=1)
-    while exp.weekday() >= 5:
-        exp -= timedelta(days=1)
+    if last_kr and last_kr < today_ymd:
+        exp = datetime.strptime(last_kr, "%Y%m%d")
+    else:
+        exp = datetime.strptime(today_ymd, "%Y%m%d") - timedelta(days=1)
+        while exp.weekday() >= 5:
+            exp -= timedelta(days=1)
     return d < exp.strftime("%Y-%m-%d")
 
 

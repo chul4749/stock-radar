@@ -12,6 +12,16 @@ from .util import KST, log
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "site", "data")
 
+
+def _last_kr_day(today):
+    """수집한 날짜 목록(index.json)에서 오늘 전 마지막 한국 거래일. 못 읽으면 None."""
+    try:
+        with open(os.path.join(DATA, "index.json"), encoding="utf-8") as f:
+            dates = [d for d in json.load(f).get("dates", []) if isinstance(d, str) and d < today]
+        return max(dates) if dates else None
+    except Exception:
+        return None
+
 ITEMS = [  # (키, 이름, 야후 기호, 설명, 묶음, 단위, 변화 방식: pct=%·diff=값 차이)
     ("ewy", "한국 ETF (EWY)", "EWY", "미국에 상장된 한국 대형주 묶음(달러). 밤사이 외국인이 한국을 어떻게 봤는지 — 환율 변화도 섞임", "kr", "달러", "pct"),
     ("sp500", "S&P 500", "^GSPC", "미국 대표 500개 회사", "idx", "", "pct"),
@@ -108,7 +118,7 @@ def main():
         errors.append(f"CNN 공포·탐욕: {type(e).__name__}")
         log(f"  CNN 실패: {type(e).__name__}: {e}")
     summary = logic.morning_summary(items)
-    if logic.us_market_stale(items, now.strftime("%Y%m%d")):
+    if logic.us_market_stale(items, now.strftime("%Y%m%d"), _last_kr_day(now.strftime("%Y%m%d"))):
         # 어젯밤 미국장이 쉬었음 → 숫자는 그 전날 것(이미 한국장에 반영) — 출발 판단을 내지 않고 기록에서도 뺀다
         summary = {"tone": "neutral", "label": "미국 휴장 — 새 신호 없음", "stale": True, "score": None,
                    "text": "지난밤 미국 증시가 쉬어서 아래 미국 숫자는 그 전날 것(이미 어제 한국장에 반영)이에요. 오늘은 아시아 시장·환율을 보세요."}

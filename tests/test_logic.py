@@ -1417,6 +1417,10 @@ def test_us_market_stale_after_us_holiday():
     assert logic.us_market_stale(it("2026-11-26"), "20261127") is False
     assert logic.us_market_stale(it("2026-11-20"), "20261123") is False    # 월요일 아침 ← 금요일 미국장
     assert logic.us_market_stale([], "20261127") is False
+    # 한국만 쉰 뒤(12/25 성탄절, 미국 12/24는 열림): 미국 12/24 마감은 아직 한국장에 반영 안 됨
+    assert logic.us_market_stale(it("2026-12-24"), "20261228", "20261224") is False
+    assert logic.us_market_stale(it("2026-11-25"), "20261127", "20261126") is True
+    assert logic.us_market_stale(it("2026-12-23"), "20261228", "20261224") is True
 
 
 def test_morning_log_drops_stale_day(tmp_path, monkeypatch):
